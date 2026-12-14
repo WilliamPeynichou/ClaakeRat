@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "wxt build -b chrome && wxt build -b firefox --mv3",
+    "zip": "wxt zip -b chrome && wxt zip -b firefox --mv3",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run"
   },
