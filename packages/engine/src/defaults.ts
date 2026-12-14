@@ -1,5 +1,5 @@
 /** Inherited values on the sentinel wrapper: a clean element that keeps them inherits the property, one that changes them has a UA rule for it. */
-const SENTINEL = "color:rgb(1,2,3);font-family:Sentinel;font-size:23px;font-weight:300;font-style:italic;line-height:31px;letter-spacing:3px;text-align:right;text-transform:uppercase;text-indent:7px;white-space:pre;text-wrap-style:balance;text-shadow:1px 1px 1px red;font-feature-settings:'ss01';font-variant-numeric:tabular-nums;cursor:help;list-style-type:square";
+const SENTINEL = "color:rgb(1,2,3);font-family:Sentinel;font-size:23px;font-weight:300;font-style:italic;line-height:31px;letter-spacing:3px;text-align:right;text-transform:uppercase;text-indent:7px;white-space:pre-line;text-wrap-style:balance;text-shadow:1px 1px 1px red;font-feature-settings:'ss01';font-variant-numeric:tabular-nums;cursor:help;list-style-type:square";
 
 /** Reads computed styles of clean elements (no author CSS) from a hidden iframe. */
 export class Defaults {

@@ -122,7 +122,12 @@ export function extract(el: Element, c: StyleContext): { layout: Decls; style: D
     const value = r.get(p);
     if (value !== (c.parentKind === "other" ? d.get(p) : "auto")) set(layout, p, value);
   }
-  for (const p of ["max-width", "max-height", "aspect-ratio", "float", "vertical-align"]) set(layout, p, diff(p));
+  for (const p of ["max-width", "max-height", "float"]) set(layout, p, diff(p));
+  // Replaced elements get `aspect-ratio: auto W / H` from their width and height attributes.
+  const ratio = diff("aspect-ratio");
+  if (ratio && !(REPLACED.has(tag) && ratio.startsWith("auto "))) set(layout, "aspect-ratio", ratio);
+  // Table parts get their `vertical-align` from the table, which the clean element does not have.
+  if (!display.startsWith("table")) set(layout, "vertical-align", diff("vertical-align"));
   for (const kindName of ["padding", "margin"] as const) {
     const now = SIDES.map((s) => r.get(`${kindName}-${s}`));
     const clean = SIDES.map((s) => d.get(`${kindName}-${s}`));
@@ -185,8 +190,8 @@ export function extract(el: Element, c: StyleContext): { layout: Decls; style: D
   for (const p of ["filter", "backdrop-filter", "mix-blend-mode", "clip-path", "mask-image", "transition", "animation"]) {
     set(style, p, diff(p));
   }
-  const objectFit = r.get("object-fit");
-  if (objectFit !== "fill") {
+  const objectFit = diff("object-fit");
+  if (objectFit) {
     set(style, "object-fit", objectFit);
     set(style, "object-position", diff("object-position"));
   }

@@ -55,7 +55,7 @@ function collectSources(): Map<string, FontSource[]> {
   const out = new Map<string, FontSource[]>();
   const seen = new Set<CSSStyleSheet>();
   for (const sheet of document.styleSheets) readSheet(sheet, out, seen);
-  for (const link of document.querySelectorAll<HTMLLinkElement>("link[href]")) {
+  for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"][href]')) {
     if (GOOGLE_HOSTS.test(link.href)) addGoogle(link.href, out);
   }
   return out;

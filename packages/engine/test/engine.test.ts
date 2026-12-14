@@ -73,6 +73,16 @@ describe("hero (gradient, CTA, privacy)", () => {
     ]);
   });
 
+  it("reads Google Fonts stylesheet links", async () => {
+    const link = "https://fonts.googleapis.com/css2?family=Fixture+Sans:wght@400;600&display=swap";
+    const withLink = await withFixture(browser, "hero", async (page) => {
+      await page.evaluate((href) => document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href })), link);
+      return page.evaluate(() => (globalThis as unknown as { __claakeRat: { analyse: (s: string) => Analysis } }).__claakeRat.analyse("#hero"));
+    });
+    const sources = withLink.assets.fonts.find((f) => f.family === "Fixture Sans")?.sources;
+    expect(sources).toContainEqual({ url: link, via: "google-fonts" });
+  });
+
   it("reads @font-face sources", () => {
     const font = a.assets.fonts.find((f) => f.family === "Fixture Sans");
     expect(font?.sources[0]).toMatchObject({ via: "font-face", format: "woff2", weight: "400 700" });
