@@ -10,6 +10,7 @@ export interface CaptureRequest {
   selector?: string;
   mode: "component" | "page";
   viewport: { width: number; height: number };
+  dpr?: number;
 }
 
 export interface Capture {
@@ -29,7 +30,7 @@ export async function capture(req: CaptureRequest): Promise<Capture> {
   try {
     const context = await browser.newContext({
       viewport: req.viewport,
-      deviceScaleFactor: req.mode === "component" ? 2 : 1,
+      deviceScaleFactor: req.dpr ?? (req.mode === "component" ? 2 : 1),
     });
     const page = await context.newPage();
     await page.goto(toUrl(req.input), { waitUntil: "load" });

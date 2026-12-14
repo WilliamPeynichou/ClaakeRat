@@ -8,7 +8,7 @@ await build({
   platform: "node",
   format: "esm",
   target: "node22",
-  external: ["playwright"],
+  external: ["playwright", "pngjs", "yauzl"],
   banner: { js: "#!/usr/bin/env node" },
   legalComments: "none",
 });
