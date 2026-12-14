@@ -37,14 +37,18 @@ Errors are JSON: `{"error": "..."}`.
 |---|---|---|
 | `GET /health` | none | `ok` |
 | `POST /v1/keys` | none | Create a library. 201 `{key}` |
-| `POST /v1/fiches` | key | Body: the ZIP bundle. 201 `{id, url}`. 400 on an invalid bundle, 413 over `MAX_BUNDLE_MB`, 429 over `MAX_FICHES_PER_KEY` |
-| `GET /v1/fiches?limit=50&before=<cursor>` | key | `{items: [{id, title, kind, source_url, created_at, url}], next}`, newest first. `limit` max 100. Pass `next` as `before` for the next page |
+| `POST /v1/fiches` | key | Body: the ZIP bundle. Creates a public fiche. 201 `{id, url}`. 400 on an invalid bundle, 413 over `MAX_BUNDLE_MB`, 429 over `MAX_FICHES_PER_KEY` |
+| `POST /v1/private/fiches` | key | Body: the ZIP bundle. Creates a private fiche (no share link). 201 `{id}` |
+| `GET /v1/private/fiches/{id}` | key, owner | `resume.md` of an owned fiche, with `Cache-Control: no-store` |
+| `GET /v1/private/fiches/{id}/{path}` | key, owner | Any file of an owned fiche, with `Cache-Control: no-store` |
+| `POST /v1/fiches/{id}/share` | key, owner | Makes a fiche public (idempotent). 200 `{id, url}`, or 404 |
+| `GET /v1/fiches?limit=50&before=<cursor>` | key | `{items: [{id, title, kind, source_url, visibility, created_at, url?}], next}`, newest first (`url` present only when public). `limit` max 100. Pass `next` as `before` for the next page |
 | `DELETE /v1/fiches/{id}` | key, owner | 204, or 404 |
 | `POST /v1/fiches/{id}/checks` | key, owner | Body `{score (0-100), summary?, diffs?}`. 201 |
 | `GET /v1/fiches/{id}/checks` | key, owner | `{items}`, newest first |
 | `POST /v1/reports` | key optional | Body `{page_url, message (max 4000 chars), fiche_id?}`. 201 |
-| `GET /f/{id}` | none | `resume.md` of the fiche |
-| `GET /f/{id}/{path}` | none | Any file of the bundle. The id is the secret |
+| `GET /f/{id}` | none | `resume.md` of a public fiche |
+| `GET /f/{id}/{path}` | none | Any file of a public bundle. The id is the secret |
 | `GET /admin/stats` | `ADMIN_SECRET` | Counts and the 50 latest reports |
 | `/mcp` | key | MCP, streamable HTTP, stateless |
 

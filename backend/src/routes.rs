@@ -13,10 +13,38 @@ use tower_http::set_header::SetResponseHeaderLayer;
 type ApiResult<T> = Result<T, ApiError>;
 
 pub fn router() -> Router<AppState> {
-    // The files come from arbitrary sites (SVG included): never let a browser run or sniff them.
-    let files = Router::new()
-        .route("/f/{id}", get(get_resume))
-        .route("/f/{id}/{*path}", get(get_file))
+    let files = sandboxed(
+        Router::new()
+            .route("/f/{id}", get(get_resume))
+            .route("/f/{id}/{*path}", get(get_file)),
+    );
+    // Private reads (errors included) must never be stored by a browser or a proxy.
+    let private_files = sandboxed(
+        Router::new()
+            .route("/v1/private/fiches/{id}", get(get_private_resume))
+            .route("/v1/private/fiches/{id}/{*path}", get(get_private_file)),
+    )
+    .layer(SetResponseHeaderLayer::overriding(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    ));
+    Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route("/v1/keys", post(create_key))
+        .route("/v1/fiches", post(upload_public_fiche).get(list_fiches))
+        .route("/v1/private/fiches", post(upload_private_fiche))
+        .route("/v1/fiches/{id}", axum::routing::delete(delete_fiche))
+        .route("/v1/fiches/{id}/share", post(share_fiche))
+        .route("/v1/fiches/{id}/checks", post(add_check).get(list_checks))
+        .route("/v1/reports", post(add_report))
+        .route("/admin/stats", get(admin_stats))
+        .merge(files)
+        .merge(private_files)
+}
+
+/// The files come from arbitrary sites (SVG included): never let a browser run or sniff them.
+fn sandboxed(routes: Router<AppState>) -> Router<AppState> {
+    routes
         .layer(SetResponseHeaderLayer::overriding(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -24,16 +52,7 @@ pub fn router() -> Router<AppState> {
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"),
-        ));
-    Router::new()
-        .route("/health", get(|| async { "ok" }))
-        .route("/v1/keys", post(create_key))
-        .route("/v1/fiches", post(upload_fiche).get(list_fiches))
-        .route("/v1/fiches/{id}", axum::routing::delete(delete_fiche))
-        .route("/v1/fiches/{id}/checks", post(add_check).get(list_checks))
-        .route("/v1/reports", post(add_report))
-        .route("/admin/stats", get(admin_stats))
-        .merge(files)
+        ))
 }
 
 async fn create_key(State(s): State<AppState>) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -42,11 +61,31 @@ async fn create_key(State(s): State<AppState>) -> ApiResult<(StatusCode, Json<Va
     Ok((StatusCode::CREATED, Json(json!({ "key": key }))))
 }
 
-async fn upload_fiche(
+async fn upload_public_fiche(
     State(s): State<AppState>,
     Library(library): Library,
     body: Body,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let id = store_upload(&s, library, body, true).await?;
+    let url = share_url(&s, &id);
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "url": url }))))
+}
+
+/// Same limits as a public upload, but no share link: the fiche stays readable by its owner only.
+async fn upload_private_fiche(
+    State(s): State<AppState>,
+    Library(library): Library,
+    body: Body,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let id = store_upload(&s, library, body, false).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
+}
+
+fn share_url(s: &AppState, id: &str) -> String {
+    format!("{}/f/{id}", s.config.public_url)
+}
+
+async fn store_upload(s: &AppState, library: uuid::Uuid, body: Body, public: bool) -> ApiResult<String> {
     let limit = s.config.max_bundle_bytes;
     let bytes = to_bytes(body, limit).await.map_err(|_| {
         ApiError(
@@ -60,7 +99,7 @@ async fn upload_fiche(
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "internal error".into()))?
         .map_err(ApiError::bad_request)?;
     let id = random_base62(16);
-    if !db::insert_fiche(&s.db, library, &id, &bundle, s.config.max_fiches_per_key).await? {
+    if !db::insert_fiche(&s.db, library, &id, &bundle, s.config.max_fiches_per_key, public).await? {
         return Err(ApiError(
             StatusCode::TOO_MANY_REQUESTS,
             format!(
@@ -69,8 +108,19 @@ async fn upload_fiche(
             ),
         ));
     }
-    let url = format!("{}/f/{id}", s.config.public_url);
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "url": url }))))
+    Ok(id)
+}
+
+/// Explicit private -> public transition. Idempotent.
+async fn share_fiche(
+    State(s): State<AppState>,
+    Library(library): Library,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    if !db::share_fiche(&s.db, library, &id).await? {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(json!({ "id": id, "url": share_url(&s, &id) })))
 }
 
 #[derive(Deserialize)]
@@ -195,7 +245,7 @@ async fn add_report(
         return Err(ApiError::bad_request("page_url must be 1 to 2000 characters"));
     }
     if let Some(id) = &body.fiche_id
-        && !db::fiche_exists(&s.db, id).await?
+        && !db::can_view_fiche(&s.db, library, id).await?
     {
         return Err(ApiError::bad_request("unknown fiche_id"));
     }
@@ -215,14 +265,40 @@ async fn admin_stats(State(s): State<AppState>, headers: HeaderMap) -> ApiResult
 }
 
 async fn get_resume(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Response> {
-    serve_file(&s, &id, "resume.md").await
+    serve_file(&s, None, &id, "resume.md").await
 }
 
 async fn get_file(State(s): State<AppState>, Path((id, path)): Path<(String, String)>) -> ApiResult<Response> {
-    serve_file(&s, &id, &path).await
+    serve_file(&s, None, &id, &path).await
 }
 
-async fn serve_file(s: &AppState, id: &str, path: &str) -> ApiResult<Response> {
-    let (content_type, bytes) = db::get_file(&s.db, id, path).await?.ok_or_else(ApiError::not_found)?;
+async fn get_private_resume(
+    State(s): State<AppState>,
+    Library(library): Library,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    serve_owned_file(&s, library, &id, "resume.md").await
+}
+
+async fn get_private_file(
+    State(s): State<AppState>,
+    Library(library): Library,
+    Path((id, path)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    serve_owned_file(&s, library, &id, &path).await
+}
+
+/// Owner only, whatever the visibility. Other callers get the same 404 as for a missing fiche.
+async fn serve_owned_file(s: &AppState, library: uuid::Uuid, id: &str, path: &str) -> ApiResult<Response> {
+    let (content_type, bytes) = db::get_owned_file(&s.db, library, id, path)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
+}
+
+async fn serve_file(s: &AppState, viewer: Option<uuid::Uuid>, id: &str, path: &str) -> ApiResult<Response> {
+    let (content_type, bytes) = db::get_file(&s.db, viewer, id, path)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
     Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }

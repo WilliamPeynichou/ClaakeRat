@@ -64,7 +64,7 @@ struct ListArgs {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct GetFicheArgs {
-    /// Fiche id, as returned by list_fiches (the last part of its /f/<id> link).
+    /// Fiche id, as returned by list_fiches.
     id: String,
     /// File of the bundle to read. Default "resume.md". Examples: "fiche.md", "details/styles.md", "fiche.json", "svg/logo.svg".
     part: Option<String>,
@@ -116,7 +116,7 @@ impl Mcp {
 #[tool_router]
 impl Mcp {
     #[tool(
-        description = "List your saved design fiches (specs of a component, page or site design), newest first. Returns id, title, kind, source_url, created_at and url for each. Start here to find the fiche to build from."
+        description = "List your saved design fiches (specs of a component, page or site design), newest first. Returns id, title, kind, source_url, visibility and created_at for each, plus the share url when the fiche is public. Start here to find the fiche to build from."
     )]
     async fn list_fiches(
         &self,
@@ -133,9 +133,14 @@ impl Mcp {
     #[tool(
         description = "Read one file of a fiche as text. Default part is resume.md: a short summary, read it first. Then read fiche.md (full spec) and the details/*.md files it links to. Fails for images: use get_image."
     )]
-    async fn get_fiche(&self, Parameters(args): Parameters<GetFicheArgs>) -> Result<CallToolResult, ErrorData> {
+    async fn get_fiche(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(args): Parameters<GetFicheArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let library = Self::library(&parts)?;
         let part = args.part.as_deref().unwrap_or("resume.md");
-        Ok(match db::get_file(&self.state.db, &args.id, part).await {
+        Ok(match db::get_file(&self.state.db, Some(library), &args.id, part).await {
             Ok(Some((content_type, bytes))) if crate::bundle::is_text(&content_type) => {
                 text(String::from_utf8_lossy(&bytes).into_owned())
             }
@@ -148,8 +153,13 @@ impl Mcp {
     #[tool(
         description = "Get an image of a fiche, such as images/capture.png (the main screenshot of the design). SVG files (svg/*.svg) come back as text."
     )]
-    async fn get_image(&self, Parameters(args): Parameters<GetImageArgs>) -> Result<CallToolResult, ErrorData> {
-        Ok(match db::get_file(&self.state.db, &args.id, &args.path).await {
+    async fn get_image(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(args): Parameters<GetImageArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let library = Self::library(&parts)?;
+        Ok(match db::get_file(&self.state.db, Some(library), &args.id, &args.path).await {
             Ok(Some((content_type, bytes))) if content_type == "image/svg+xml" => {
                 text(String::from_utf8_lossy(&bytes).into_owned())
             }

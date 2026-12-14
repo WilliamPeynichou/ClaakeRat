@@ -23,7 +23,14 @@ pub async fn library_by_hash(db: &PgPool, key_hash: &str) -> sqlx::Result<Option
 }
 
 /// Returns false when the library already holds `max` fiches.
-pub async fn insert_fiche(db: &PgPool, library: Uuid, id: &str, bundle: &Bundle, max: i64) -> sqlx::Result<bool> {
+pub async fn insert_fiche(
+    db: &PgPool,
+    library: Uuid,
+    id: &str,
+    bundle: &Bundle,
+    max: i64,
+    public: bool,
+) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     // Serialises concurrent uploads of one library so the quota holds.
     sqlx::query("SELECT 1 FROM libraries WHERE id = $1 FOR UPDATE")
@@ -37,7 +44,7 @@ pub async fn insert_fiche(db: &PgPool, library: Uuid, id: &str, bundle: &Bundle,
     if count >= max {
         return Ok(false);
     }
-    sqlx::query("INSERT INTO fiches (id, library_id, kind, title, source_url, size_bytes, doc) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+    sqlx::query("INSERT INTO fiches (id, library_id, kind, title, source_url, size_bytes, doc, visibility) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
         .bind(id)
         .bind(library)
         .bind(&bundle.kind)
@@ -45,6 +52,7 @@ pub async fn insert_fiche(db: &PgPool, library: Uuid, id: &str, bundle: &Bundle,
         .bind(&bundle.source_url)
         .bind(bundle.size_bytes)
         .bind(&bundle.doc)
+        .bind(if public { "public" } else { "private" })
         .execute(&mut *tx)
         .await?;
     for file in &bundle.files {
@@ -66,19 +74,25 @@ pub struct FicheRow {
     pub title: String,
     pub kind: String,
     pub source_url: String,
+    pub visibility: String,
     pub created_at: DateTime<Utc>,
 }
 
 impl FicheRow {
+    /// The share `url` is only present while the fiche is public.
     pub fn to_json(&self, public_url: &str) -> Value {
-        json!({
+        let mut item = json!({
             "id": self.id,
             "title": self.title,
             "kind": self.kind,
             "source_url": self.source_url,
+            "visibility": self.visibility,
             "created_at": self.created_at,
-            "url": format!("{public_url}/f/{}", self.id),
-        })
+        });
+        if self.visibility == "public" {
+            item["url"] = json!(format!("{public_url}/f/{}", self.id));
+        }
+        item
     }
 
     pub fn cursor(&self) -> String {
@@ -101,7 +115,7 @@ pub async fn list_fiches(
 ) -> sqlx::Result<Vec<FicheRow>> {
     let (at, id) = before.unzip();
     sqlx::query_as(
-        "SELECT id, title, kind, source_url, created_at FROM fiches
+        "SELECT id, title, kind, source_url, visibility, created_at FROM fiches
          WHERE library_id = $1 AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3))
          ORDER BY created_at DESC, id DESC LIMIT $4",
     )
@@ -130,20 +144,61 @@ pub async fn owns_fiche(db: &PgPool, library: Uuid, id: &str) -> sqlx::Result<bo
         .await
 }
 
-pub async fn fiche_exists(db: &PgPool, id: &str) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM fiches WHERE id = $1)")
+/// Makes a fiche public. False when `library` does not own it.
+pub async fn share_fiche(db: &PgPool, library: Uuid, id: &str) -> sqlx::Result<bool> {
+    let done = sqlx::query("UPDATE fiches SET visibility = 'public' WHERE id = $1 AND library_id = $2")
         .bind(id)
-        .fetch_one(db)
-        .await
+        .bind(library)
+        .execute(db)
+        .await?;
+    Ok(done.rows_affected() > 0)
 }
 
-/// `(content_type, bytes)` of one bundle file.
-pub async fn get_file(db: &PgPool, fiche_id: &str, path: &str) -> sqlx::Result<Option<(String, Vec<u8>)>> {
-    sqlx::query_as("SELECT content_type, bytes FROM fiche_files WHERE fiche_id = $1 AND path = $2")
-        .bind(fiche_id)
-        .bind(path)
-        .fetch_optional(db)
-        .await
+/// True when the fiche is public or owned by `viewer`.
+pub async fn can_view_fiche(db: &PgPool, viewer: Option<Uuid>, id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM fiches WHERE id = $1 AND (visibility = 'public' OR library_id = $2))",
+    )
+    .bind(id)
+    .bind(viewer)
+    .fetch_one(db)
+    .await
+}
+
+/// `(content_type, bytes)` of one bundle file, only if the fiche is public or owned by `viewer`.
+pub async fn get_file(
+    db: &PgPool,
+    viewer: Option<Uuid>,
+    fiche_id: &str,
+    path: &str,
+) -> sqlx::Result<Option<(String, Vec<u8>)>> {
+    sqlx::query_as(
+        "SELECT ff.content_type, ff.bytes FROM fiche_files ff JOIN fiches f ON f.id = ff.fiche_id
+         WHERE ff.fiche_id = $1 AND ff.path = $2 AND (f.visibility = 'public' OR f.library_id = $3)",
+    )
+    .bind(fiche_id)
+    .bind(path)
+    .bind(viewer)
+    .fetch_optional(db)
+    .await
+}
+
+/// `(content_type, bytes)` of one bundle file, only if owned by `library` (regardless of visibility).
+pub async fn get_owned_file(
+    db: &PgPool,
+    library: Uuid,
+    fiche_id: &str,
+    path: &str,
+) -> sqlx::Result<Option<(String, Vec<u8>)>> {
+    sqlx::query_as(
+        "SELECT ff.content_type, ff.bytes FROM fiche_files ff JOIN fiches f ON f.id = ff.fiche_id
+         WHERE ff.fiche_id = $1 AND ff.path = $2 AND f.library_id = $3",
+    )
+    .bind(fiche_id)
+    .bind(path)
+    .bind(library)
+    .fetch_optional(db)
+    .await
 }
 
 pub async fn add_check(

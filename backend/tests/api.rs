@@ -151,6 +151,11 @@ impl TestApp {
             .await
     }
 
+    async fn upload_private(&self, key: &str, zip: Vec<u8>) -> Reply {
+        self.send(Method::POST, "/v1/private/fiches", Some(key), "application/zip", zip)
+            .await
+    }
+
     async fn new_key(&self) -> String {
         let reply = self.post_json("/v1/keys", None, json!({})).await;
         assert_eq!(reply.status, StatusCode::CREATED);
@@ -160,6 +165,13 @@ impl TestApp {
     async fn upload_ok(&self, key: &str, title: &str) -> String {
         let reply = self.upload(key, valid_bundle("component", title)).await;
         assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text());
+        reply.json()["id"].as_str().unwrap().to_string()
+    }
+
+    async fn upload_private_ok(&self, key: &str, title: &str) -> String {
+        let reply = self.upload_private(key, valid_bundle("component", title)).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text());
+        assert!(reply.json().get("url").is_none(), "private upload must not return a public url");
         reply.json()["id"].as_str().unwrap().to_string()
     }
 
@@ -825,4 +837,216 @@ async fn mcp_flow() {
     );
     let own = rpc_result(&t.mcp(Some(&other), tool_call(13, "list_fiches", json!({}))).await);
     assert_eq!(own["result"]["content"][0]["text"], "[]");
+}
+
+#[tokio::test]
+async fn private_fiche_is_owner_only_and_not_cached() {
+    let t = TestApp::new().await;
+    let owner = t.new_key().await;
+    let other = t.new_key().await;
+
+    assert_eq!(
+        t.send(Method::POST, "/v1/private/fiches", None, "application/zip", valid_bundle("component", "x"))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        t.upload_private("rat_nope", valid_bundle("component", "x")).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let reply = t.upload_private(&owner, valid_bundle("component", "Secret card")).await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let body = reply.json();
+    let id = body["id"].as_str().unwrap().to_string();
+    assert_eq!(id.len(), 16);
+    assert!(body.get("url").is_none(), "private upload must not expose a public url");
+
+    // Owner reads resume and assets with no-store and sandboxing headers.
+    let resume = t.get(&format!("/v1/private/fiches/{id}"), Some(&owner)).await;
+    assert_eq!(resume.status, StatusCode::OK);
+    assert_eq!(resume.text(), "# Pricing card\nRadius 12px.");
+    assert_eq!(resume.header("cache-control"), "no-store");
+    assert_eq!(resume.header("x-content-type-options"), "nosniff");
+    assert_eq!(
+        resume.header("content-security-policy"),
+        "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
+    );
+
+    let png = t.get(&format!("/v1/private/fiches/{id}/images/capture.png"), Some(&owner)).await;
+    assert_eq!(png.status, StatusCode::OK);
+    assert_eq!((png.header("content-type"), png.body.as_slice()), ("image/png", PNG));
+    assert_eq!(png.header("cache-control"), "no-store");
+
+    let missing = t.get(&format!("/v1/private/fiches/{id}/nope.md"), Some(&owner)).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    assert_eq!(missing.header("cache-control"), "no-store");
+
+    // Anonymous and other libraries are blocked (errors also carry no-store).
+    let anon = t.get(&format!("/v1/private/fiches/{id}"), None).await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(anon.header("cache-control"), "no-store");
+
+    let foreign = t.get(&format!("/v1/private/fiches/{id}"), Some(&other)).await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+    assert_eq!(foreign.header("cache-control"), "no-store");
+    assert_eq!(
+        t.get(&format!("/v1/private/fiches/{id}/images/capture.png"), Some(&other))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Even a public fiche owned by `owner` is not readable via `other`'s private endpoint.
+    let public_id = t.upload_ok(&owner, "Public card").await;
+    assert_eq!(
+        t.get(&format!("/v1/private/fiches/{public_id}"), Some(&other)).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn private_fiche_is_hidden_everywhere_until_shared() {
+    let t = TestApp::new().await;
+    let owner = t.new_key().await;
+    let other = t.new_key().await;
+    let id = t.upload_private_ok(&owner, "Private spec").await;
+
+    // Public share paths never serve a private fiche, even with an Authorization header.
+    assert_eq!(t.get(&format!("/f/{id}"), None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(t.get(&format!("/f/{id}"), Some(&other)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(t.get(&format!("/f/{id}"), Some(&owner)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        t.get(&format!("/f/{id}/images/capture.png"), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // REST list shows private fiches to their owner without a share url, and never to others.
+    let owner_list = t.get("/v1/fiches", Some(&owner)).await.json();
+    assert_eq!(owner_list["items"][0]["id"], id);
+    assert_eq!(owner_list["items"][0]["visibility"], "private");
+    assert!(owner_list["items"][0].get("url").is_none());
+    assert_eq!(
+        t.get("/v1/fiches", Some(&other)).await.json()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Reports must not act as an existence oracle for private fiches.
+    let report_body = json!({"page_url": "https://example.com", "message": "probe", "fiche_id": id});
+    assert_eq!(
+        t.post_json("/v1/reports", None, report_body.clone()).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        t.post_json("/v1/reports", Some(&other), report_body.clone()).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        t.post_json("/v1/reports", Some(&owner), report_body).await.status,
+        StatusCode::CREATED
+    );
+
+    // MCP hides private fiches from other libraries, while letting the owner use all tools.
+    let other_list = rpc_result(&t.mcp(Some(&other), tool_call(1, "list_fiches", json!({}))).await);
+    assert_eq!(other_list["result"]["content"][0]["text"], "[]");
+    let other_get = rpc_result(&t.mcp(Some(&other), tool_call(2, "get_fiche", json!({"id": id}))).await);
+    assert_eq!(other_get["result"]["isError"], true);
+    let other_img = rpc_result(
+        &t.mcp(
+            Some(&other),
+            tool_call(3, "get_image", json!({"id": id, "path": "images/capture.png"})),
+        )
+        .await,
+    );
+    assert_eq!(other_img["result"]["isError"], true);
+    let other_check = rpc_result(
+        &t.mcp(Some(&other), tool_call(4, "report_check", json!({"id": id, "score": 50})))
+            .await,
+    );
+    assert_eq!(other_check["result"]["isError"], true);
+
+    let owner_mcp_list = rpc_result(&t.mcp(Some(&owner), tool_call(5, "list_fiches", json!({}))).await);
+    let mcp_items: Value = serde_json::from_str(owner_mcp_list["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(mcp_items[0]["id"], id);
+    assert_eq!(mcp_items[0]["visibility"], "private");
+    assert!(mcp_items[0].get("url").is_none());
+
+    let owner_get = rpc_result(&t.mcp(Some(&owner), tool_call(6, "get_fiche", json!({"id": id}))).await);
+    assert_eq!(owner_get["result"]["content"][0]["text"], "# Pricing card\nRadius 12px.");
+    let owner_img = rpc_result(
+        &t.mcp(
+            Some(&owner),
+            tool_call(7, "get_image", json!({"id": id, "path": "images/capture.png"})),
+        )
+        .await,
+    );
+    assert_eq!(owner_img["result"]["content"][0]["type"], "image");
+    let owner_check = rpc_result(
+        &t.mcp(Some(&owner), tool_call(8, "report_check", json!({"id": id, "score": 88})))
+            .await,
+    );
+    assert_ne!(owner_check["result"]["isError"], true);
+
+    // Only the owner can share the fiche.
+    assert_eq!(
+        t.post_json(&format!("/v1/fiches/{id}/share"), None, json!({})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        t.post_json(&format!("/v1/fiches/{id}/share"), Some(&other), json!({}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        t.post_json("/v1/fiches/unknownunknownun/share", Some(&owner), json!({}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        t.get(&format!("/f/{id}"), None).await.status,
+        StatusCode::NOT_FOUND,
+        "failed share must leave fiche private"
+    );
+
+    // Owner shares the fiche (idempotent).
+    let expected_url = format!("{PUBLIC_URL}/f/{id}");
+    for _ in 0..2 {
+        let shared = t.post_json(&format!("/v1/fiches/{id}/share"), Some(&owner), json!({})).await;
+        assert_eq!(shared.status, StatusCode::OK);
+        assert_eq!(shared.json(), json!({"id": id, "url": expected_url}));
+    }
+
+    // Now the share link works, the owner list carries url, and private reads still work for the owner.
+    assert_eq!(t.get(&format!("/f/{id}"), None).await.status, StatusCode::OK);
+    assert_eq!(
+        t.get(&format!("/f/{id}/images/capture.png"), None).await.status,
+        StatusCode::OK
+    );
+    let owner_list_after = t.get("/v1/fiches", Some(&owner)).await.json();
+    assert_eq!(owner_list_after["items"][0]["visibility"], "public");
+    assert_eq!(owner_list_after["items"][0]["url"], expected_url);
+    let owner_private_after = t.get(&format!("/v1/private/fiches/{id}"), Some(&owner)).await;
+    assert_eq!(owner_private_after.status, StatusCode::OK);
+    assert_eq!(owner_private_after.header("cache-control"), "no-store");
+
+    // Other libraries can now read the public fiche via MCP, but still never see it in their own list or private route.
+    let other_get_after = rpc_result(&t.mcp(Some(&other), tool_call(9, "get_fiche", json!({"id": id}))).await);
+    assert_eq!(other_get_after["result"]["content"][0]["text"], "# Pricing card\nRadius 12px.");
+    assert_eq!(
+        t.get("/v1/fiches", Some(&other)).await.json()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        t.get(&format!("/v1/private/fiches/{id}"), Some(&other)).await.status,
+        StatusCode::NOT_FOUND
+    );
 }
