@@ -18,6 +18,30 @@ pub fn new_key() -> String {
     format!("rat_{}", random_base62(32))
 }
 
+const PAIRING_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// 12 characters of unambiguous base32 (~60 bits of entropy), formatted as `XXXX-XXXX-XXXX`.
+pub fn new_pairing_code() -> String {
+    let mut rng = rand::rng();
+    let chars: Vec<char> = (0..12)
+        .map(|_| PAIRING_ALPHABET[rng.random_range(0..PAIRING_ALPHABET.len())] as char)
+        .collect();
+    format!(
+        "{}-{}-{}",
+        chars[0..4].iter().collect::<String>(),
+        chars[4..8].iter().collect::<String>(),
+        chars[8..12].iter().collect::<String>(),
+    )
+}
+
+/// Strips dashes and whitespace and uppercases so typed or URL-passed codes match.
+pub fn normalize_pairing_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
 pub fn hash_key(key: &str) -> String {
     format!("{:x}", Sha256::digest(key.as_bytes()))
 }

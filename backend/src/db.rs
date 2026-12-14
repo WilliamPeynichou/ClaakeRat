@@ -16,10 +16,61 @@ pub async fn create_library(db: &PgPool, key_hash: &str) -> sqlx::Result<()> {
 }
 
 pub async fn library_by_hash(db: &PgPool, key_hash: &str) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar("SELECT id FROM libraries WHERE key_hash = $1")
-        .bind(key_hash)
-        .fetch_optional(db)
+    sqlx::query_scalar(
+        "SELECT id FROM libraries WHERE key_hash = $1
+         UNION ALL
+         SELECT library_id FROM library_keys WHERE key_hash = $1
+         LIMIT 1",
+    )
+    .bind(key_hash)
+    .fetch_optional(db)
+    .await
+}
+
+pub async fn create_pairing(
+    db: &PgPool,
+    library: Uuid,
+    code_hash: &str,
+    expires_at: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM pairing_codes WHERE expires_at <= now()")
+        .execute(db)
+        .await?;
+    sqlx::query("INSERT INTO pairing_codes (code_hash, library_id, expires_at) VALUES ($1, $2, $3)")
+        .bind(code_hash)
+        .bind(library)
+        .bind(expires_at)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn is_paired(db: &PgPool, library: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM library_keys WHERE library_id = $1)")
+        .bind(library)
+        .fetch_one(db)
         .await
+}
+
+/// Atomically consumes a valid, unexpired pairing code and registers a fresh key hash for its library.
+pub async fn claim_pairing(db: &PgPool, code_hash: &str, new_key_hash: &str) -> sqlx::Result<Option<Uuid>> {
+    let mut tx = db.begin().await?;
+    let library: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM pairing_codes WHERE code_hash = $1 AND expires_at > now() RETURNING library_id",
+    )
+    .bind(code_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(library) = library else {
+        return Ok(None);
+    };
+    sqlx::query("INSERT INTO library_keys (key_hash, library_id) VALUES ($1, $2)")
+        .bind(new_key_hash)
+        .bind(library)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Some(library))
 }
 
 /// Returns false when the library already holds `max` fiches.

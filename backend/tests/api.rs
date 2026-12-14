@@ -1050,3 +1050,119 @@ async fn private_fiche_is_hidden_everywhere_until_shared() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn pairing_code_is_single_use_and_grants_private_access() {
+    let t = TestApp::new().await;
+    let ext_key = t.new_key().await;
+    let third_key = t.new_key().await;
+    let fiche_id = t.upload_private_ok(&ext_key, "Paired private card").await;
+
+    assert_eq!(
+        t.post_json("/v1/pairings", None, json!({})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let status_before = t.get("/v1/pairings/status", Some(&ext_key)).await;
+    assert_eq!(status_before.status, StatusCode::OK);
+    assert_eq!(status_before.header("cache-control"), "no-store");
+    assert_eq!(status_before.json()["paired"], false);
+
+    let created = t.post_json("/v1/pairings", Some(&ext_key), json!({})).await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(created.header("cache-control"), "no-store");
+    let code = created.json()["code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 14, "expected XXXX-XXXX-XXXX, got {code}");
+    assert!(created.json()["expires_at"].is_string());
+
+    // Only the hash of the code is stored in Postgres.
+    let stored_hashes: Vec<String> = sqlx::query_scalar("SELECT code_hash FROM pairing_codes")
+        .fetch_all(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(stored_hashes.len(), 1);
+    assert_ne!(stored_hashes[0], code);
+    assert_eq!(stored_hashes[0].len(), 64);
+
+    // Invalid / blank codes are rejected.
+    assert_eq!(
+        t.post_json("/v1/pairings/claim", None, json!({"code": "   "}))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        t.post_json("/v1/pairings/claim", None, json!({"code": "AAAA-BBBB-CCCC"}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Claim works even with lowercase / stripped dashes and issues a distinct library key.
+    let claimed = t
+        .post_json(
+            "/v1/pairings/claim",
+            None,
+            json!({"code": code.replace('-', "").to_lowercase()}),
+        )
+        .await;
+    assert_eq!(claimed.status, StatusCode::OK);
+    assert_eq!(claimed.header("cache-control"), "no-store");
+    let app_key = claimed.json()["key"].as_str().unwrap().to_string();
+    assert!(app_key.starts_with("rat_"));
+    assert_ne!(app_key, ext_key);
+
+    // Single-use: a second claim fails with 404.
+    let replay = t.post_json("/v1/pairings/claim", None, json!({"code": code})).await;
+    assert_eq!(replay.status, StatusCode::NOT_FOUND);
+    assert_eq!(replay.header("cache-control"), "no-store");
+
+    // Library now reports paired=true.
+    let status_after = t.get("/v1/pairings/status", Some(&ext_key)).await;
+    assert_eq!(status_after.json()["paired"], true);
+
+    // The paired app key can read the extension's private fiche via REST and MCP.
+    let priv_read = t
+        .get(&format!("/v1/private/fiches/{fiche_id}"), Some(&app_key))
+        .await;
+    assert_eq!(priv_read.status, StatusCode::OK);
+    assert_eq!(priv_read.header("cache-control"), "no-store");
+    assert_eq!(priv_read.text(), "# Pricing card\nRadius 12px.");
+
+    let app_mcp = rpc_result(
+        &t.mcp(Some(&app_key), tool_call(1, "get_fiche", json!({"id": fiche_id})))
+            .await,
+    );
+    assert_eq!(app_mcp["result"]["content"][0]["text"], "# Pricing card\nRadius 12px.");
+
+    // Unrelated third library remains completely isolated.
+    assert_eq!(
+        t.get(&format!("/v1/private/fiches/{fiche_id}"), Some(&third_key))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn expired_pairing_code_cannot_be_claimed() {
+    let t = TestApp::new().await;
+    let key = t.new_key().await;
+    let created = t.post_json("/v1/pairings", Some(&key), json!({})).await;
+    let code = created.json()["code"].as_str().unwrap().to_string();
+
+    sqlx::query("UPDATE pairing_codes SET expires_at = now() - interval '1 minute'")
+        .execute(&t.db)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        t.post_json("/v1/pairings/claim", None, json!({"code": code}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        t.get("/v1/pairings/status", Some(&key)).await.json()["paired"],
+        false
+    );
+}

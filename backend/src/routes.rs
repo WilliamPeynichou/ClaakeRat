@@ -1,4 +1,4 @@
-use crate::auth::{Library, MaybeLibrary, hash_key, new_key, random_base62};
+use crate::auth::{Library, MaybeLibrary, hash_key, new_key, new_pairing_code, normalize_pairing_code, random_base62};
 use crate::{ApiError, AppState, bundle, db};
 use axum::body::{Body, to_bytes};
 use axum::extract::{Path, Query, State};
@@ -6,6 +6,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -28,6 +29,14 @@ pub fn router() -> Router<AppState> {
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store"),
     ));
+    let pairings = Router::new()
+        .route("/v1/pairings", post(create_pairing))
+        .route("/v1/pairings/status", get(pairing_status))
+        .route("/v1/pairings/claim", post(claim_pairing))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ));
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/v1/keys", post(create_key))
@@ -40,6 +49,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/stats", get(admin_stats))
         .merge(files)
         .merge(private_files)
+        .merge(pairings)
 }
 
 /// The files come from arbitrary sites (SVG included): never let a browser run or sniff them.
@@ -59,6 +69,49 @@ async fn create_key(State(s): State<AppState>) -> ApiResult<(StatusCode, Json<Va
     let key = new_key();
     db::create_library(&s.db, &hash_key(&key)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "key": key }))))
+}
+
+const PAIRING_TTL_MINUTES: i64 = 5;
+
+/// Creates a short-lived, single-use code so another client (Claake Code) can join this library.
+async fn create_pairing(
+    State(s): State<AppState>,
+    Library(library): Library,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let code = new_pairing_code();
+    let expires_at = Utc::now() + Duration::minutes(PAIRING_TTL_MINUTES);
+    let code_hash = hash_key(&normalize_pairing_code(&code));
+    db::create_pairing(&s.db, library, &code_hash, expires_at).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "code": code, "expires_at": expires_at })),
+    ))
+}
+
+async fn pairing_status(State(s): State<AppState>, Library(library): Library) -> ApiResult<Json<Value>> {
+    let paired = db::is_paired(&s.db, library).await?;
+    Ok(Json(json!({ "paired": paired })))
+}
+
+#[derive(Deserialize)]
+struct ClaimPairing {
+    code: String,
+}
+
+/// Exchanges a single-use pairing code for a fresh key belonging to the same library.
+async fn claim_pairing(State(s): State<AppState>, Json(body): Json<ClaimPairing>) -> ApiResult<Json<Value>> {
+    let normalized = normalize_pairing_code(&body.code);
+    if normalized.is_empty() || normalized.len() > 64 {
+        return Err(ApiError::bad_request("invalid pairing code"));
+    }
+    let key = new_key();
+    let Some(_) = db::claim_pairing(&s.db, &hash_key(&normalized), &hash_key(&key)).await? else {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "invalid or expired pairing code".into(),
+        ));
+    };
+    Ok(Json(json!({ "key": key })))
 }
 
 async fn upload_public_fiche(

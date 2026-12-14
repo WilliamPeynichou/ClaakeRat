@@ -37,6 +37,9 @@ Errors are JSON: `{"error": "..."}`.
 |---|---|---|
 | `GET /health` | none | `ok` |
 | `POST /v1/keys` | none | Create a library. 201 `{key}` |
+| `POST /v1/pairings` | key | Create a single-use pairing code (5 min TTL) for another client to join this library. 201 `{code, expires_at}`, `Cache-Control: no-store` |
+| `GET /v1/pairings/status` | key | `{paired: bool}` (true once a paired client claimed a code), `Cache-Control: no-store` |
+| `POST /v1/pairings/claim` | none | Body `{code}`. Atomically consumes the code and returns a fresh library key: 200 `{key}`, `Cache-Control: no-store`, or 404 |
 | `POST /v1/fiches` | key | Body: the ZIP bundle. Creates a public fiche. 201 `{id, url}`. 400 on an invalid bundle, 413 over `MAX_BUNDLE_MB`, 429 over `MAX_FICHES_PER_KEY` |
 | `POST /v1/private/fiches` | key | Body: the ZIP bundle. Creates a private fiche (no share link). 201 `{id}` |
 | `GET /v1/private/fiches/{id}` | key, owner | `resume.md` of an owned fiche, with `Cache-Control: no-store` |
