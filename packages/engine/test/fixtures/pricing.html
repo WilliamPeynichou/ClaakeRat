@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pricing fixture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 48px; background: #f6f6f7; font-family: Inter, system-ui, sans-serif; color: #111827; }
+  .card { width: 360px; margin: 0 auto; padding: 32px; border: 1px solid #e5e7eb; border-radius: 16px; background: #ffffff;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 12px 32px -8px rgba(16, 24, 40, 0.14); display: flex; flex-direction: column; gap: 20px; }
+  .badge { align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
+  .price { display: flex; align-items: baseline; gap: 6px; }
+  .amount { font-size: 48px; line-height: 52px; font-weight: 700; letter-spacing: -0.03em; }
+  .period { font-size: 14px; color: #6b7280; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 20px; }
+  li { display: flex; gap: 10px; align-items: center; }
+  .check { color: #16a34a; }
+  .buy { padding: 12px 16px; border: 0; border-radius: 10px; background: #111827; color: #fff; font: 600 14px/20px Inter, system-ui, sans-serif; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div id="card" class="card">
+    <span class="badge">Most popular</span>
+    <h2>Team</h2>
+    <div class="price"><span class="amount">$29</span><span class="period">per seat / month</span></div>
+    <ul>
+      <li><svg class="check" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.5l3 3 7-7"/></svg>Unlimited projects</li>
+      <li><svg class="check" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.5l3 3 7-7"/></svg>Advanced permissions</li>
+      <li><svg class="check" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.5l3 3 7-7"/></svg>Priority support</li>
+    </ul>
+    <button class="buy">Start free trial</button>
+  </div>
+</body>
+</html>

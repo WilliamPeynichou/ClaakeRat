@@ -1,0 +1,19 @@
+{
+  "name": "@claake-rat/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "claake-rat": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@claake-rat/engine": "*",
+    "@claake-rat/fiche": "*",
+    "playwright": "1.63.0"
+  }
+}

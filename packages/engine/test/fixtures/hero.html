@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hero fixture</title>
+<style>
+  @font-face { font-family: "Fixture Sans"; src: url("fonts/fixture-sans.woff2") format("woff2"); font-weight: 400 700; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0b0f; font-family: "Fixture Sans", system-ui, sans-serif; color: #f4f4f5; }
+  .hero { margin: 0 auto; max-width: 960px; padding: 96px 48px; text-align: center;
+    background: linear-gradient(135deg, #5e6ad2 0%, #1b1b2f 60%, #0b0b0f 100%); border-radius: 24px; }
+  .outer, .inner { display: block; }
+  h1 { margin: 0; font-size: 56px; line-height: 64px; font-weight: 600; letter-spacing: -0.02em; }
+  .lead { margin: 16px auto 0; max-width: 560px; font-size: 18px; line-height: 28px; color: rgba(244, 244, 245, 0.72); }
+  form { display: flex; gap: 12px; justify-content: center; margin-top: 32px; }
+  input { height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #f4f4f5; font: inherit; }
+  .cta { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 8px; background: #5e6ad2; color: #fff;
+    font-weight: 500; text-decoration: none; box-shadow: 0 8px 24px rgba(94, 106, 210, 0.45); transition: background-color 0.2s ease-in-out; cursor: pointer; }
+  .hidden { display: none; }
+  .ghost { visibility: hidden; }
+  .empty { width: 100px; height: 0; }
+  .shot { display: block; width: 320px; height: 160px; margin: 32px auto 0; border-radius: 12px; object-fit: cover; }
+</style>
+</head>
+<body>
+  <section class="hero" id="hero">
+    <div class="outer"><div class="inner"><h1>Build products at the speed of thought</h1></div></div>
+    <p class="lead">A calm, fast workspace for planning, shipping and measuring.</p>
+    <form>
+      <input type="email" placeholder="you@company.com" value="secret@example.com">
+      <input type="password" value="hunter2">
+      <a class="cta" href="/signup">Get started
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
+      </a>
+    </form>
+    <img class="shot" alt="Product screenshot" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32'%3E%3Crect width='64' height='32' fill='%235e6ad2'/%3E%3C/svg%3E">
+    <div class="hidden">Not visible</div>
+    <div class="ghost">Ghost text</div>
+    <div class="empty"></div>
+  </section>
+</body>
+</html>

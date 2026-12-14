@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bento fixture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: #0a0a0a; font-family: system-ui, sans-serif; color: #fafafa; }
+  .bento { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: 160px 160px 120px; gap: 16px; width: 960px; }
+  .tile { padding: 20px; border-radius: 20px; background: #171717; border: 1px solid #262626; overflow: hidden; }
+  .tile h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+  .tile p { margin: 0; font-size: 14px; line-height: 20px; color: #a3a3a3; }
+  .wide { grid-column: span 2; }
+  .tall { grid-row: span 2; background: #4f46e5; position: relative; }
+  .pin { position: absolute; top: 12px; right: 12px; z-index: 3; opacity: 0.8; transform: translate(0, -2px); font-size: 12px; }
+  .dots { grid-column: span 2; background: #171717 url("pattern.svg") repeat; }
+  .tall p { color: #e0e7ff; }
+  .full { grid-column: 1 / -1; background: linear-gradient(90deg, #0ea5e9, #6366f1); }
+</style>
+</head>
+<body>
+  <div id="bento" class="bento">
+    <div class="tile wide"><h3>Fast by default</h3><p>Everything loads instantly.</p></div>
+    <div class="tile tall"><span class="pin">New</span><h3>Automations</h3><p>Let workflows run themselves.</p></div>
+    <div class="tile"><h3>Insights</h3><p>Know what matters.</p></div>
+    <div class="tile"><h3>Secure</h3><p>SOC 2 compliant.</p></div>
+    <div class="tile wide"><h3>Integrations</h3><p>Connect 100+ tools.</p></div>
+    <div class="tile dots"><h3>Patterns</h3><p>Tiled background.</p></div>
+    <div class="tile full"><h3>Start today</h3><p>No credit card needed.</p></div>
+  </div>
+</body>
+</html>
