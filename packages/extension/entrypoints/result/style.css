@@ -1,0 +1,23 @@
+:root {
+  --brand: #6b7c5c; --brand-dark: #4e5c42; --warm-white: #faf9f5; --cream: #f3f0e8;
+  --stone-200: #d4cfc0; --stone-400: #a09a8a; --ink: #1c1f18;
+  --serif: "DM Serif Display", Georgia, serif; --sans: "DM Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--warm-white); color: var(--ink); font: 14px/1.5 var(--sans); }
+h1 { font: 400 26px/1.15 var(--serif); margin: 0 0 6px; letter-spacing: -0.01em; }
+.eyebrow { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--brand); margin: 0 0 4px; }
+.muted { color: var(--stone-400); font-size: 12px; }
+button, a.button { appearance: none; border: 1px solid var(--ink); background: var(--ink); color: var(--warm-white);
+  font: 500 13px/1 var(--sans); padding: 11px 14px; border-radius: 999px; cursor: pointer; text-decoration: none;
+  transition: background .4s cubic-bezier(.16,1,.3,1), color .4s cubic-bezier(.16,1,.3,1); }
+button.ghost { background: transparent; color: var(--ink); border-color: var(--stone-200); }
+button:hover { background: var(--brand-dark); border-color: var(--brand-dark); color: var(--warm-white); }
+.error { color: #8a3b2e; }
+main { display: grid; grid-template-columns: 5fr 7fr; gap: 48px; max-width: 1200px; margin: 0 auto; padding: 56px 40px; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0; }
+figure { margin: 0; border: 1px solid var(--stone-200); background: var(--cream); padding: 16px; }
+figure img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+pre { white-space: pre-wrap; font: 12.5px/1.55 ui-monospace, Menlo, monospace; background: var(--cream);
+  border: 1px solid var(--stone-200); padding: 20px; margin: 0; max-height: 70vh; overflow: auto; }

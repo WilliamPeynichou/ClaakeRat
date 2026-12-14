@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Claake Rat · Fiche</title><link rel="stylesheet" href="./style.css"></head>
+<body>
+  <main>
+    <section>
+      <p class="eyebrow">Fiche Claake Rat</p>
+      <h1 id="title">Chargement…</h1>
+      <p id="meta" class="muted"></p>
+      <div class="actions" id="actions" hidden>
+        <button id="copy-resume">Copier le résumé</button>
+        <button id="copy-fiche" class="ghost">Copier la fiche complète</button>
+        <button id="zip" class="ghost">Télécharger le ZIP</button>
+      </div>
+      <p id="status" class="muted" role="status"></p>
+      <figure id="figure" hidden><img id="capture" alt="Capture du composant analysé"></figure>
+    </section>
+    <section><pre id="resume"></pre></section>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

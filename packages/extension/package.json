@@ -1,0 +1,19 @@
+{
+  "name": "@claake-rat/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wxt build -b chrome && wxt build -b firefox --mv3",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@claake-rat/engine": "*",
+    "@claake-rat/fiche": "*"
+  },
+  "devDependencies": {
+    "wxt": "0.21.5",
+    "fflate": "^0.8.4"
+  }
+}

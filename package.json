@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build -w packages/engine && npm run build -w packages/cli",
+    "build": "npm run build -w packages/engine && npm run build -w packages/cli && npm run build -w packages/extension",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

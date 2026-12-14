@@ -5,6 +5,7 @@ Claake Rat explains the design of a web component, a page or a whole site to cod
 - `packages/engine`: in-page analysis (runs in the extension and in Playwright)
 - `packages/fiche`: fiche format (zod), Markdown renderers, bundle writer
 - `packages/cli`: `claake-rat analyse <url>` (Playwright Chromium)
+- `packages/extension`: Chrome/Firefox extension (WXT). Load `packages/extension/.output/chrome-mv3` as an unpacked extension, or `firefox-mv3` from about:debugging
 - `backend/`: Rust server (keys, fiche storage, share links, fidelity scores, MCP)
 - `docs/BUNDLE.md`: the fiche bundle contract shared by all parts
 

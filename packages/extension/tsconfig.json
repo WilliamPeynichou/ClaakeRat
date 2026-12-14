@@ -1,0 +1,5 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true },
+  "include": [".wxt/wxt.d.ts", "entrypoints", "lib", "test", "wxt.config.ts"]
+}
