@@ -8,12 +8,34 @@
       <h1 id="title">Chargement…</h1>
       <p id="meta" class="muted"></p>
       <div class="actions" id="actions" hidden>
-        <button id="copy-resume">Copier le résumé</button>
+        <button id="send-claake">Envoyer à Claake</button>
+        <button id="copy-resume" class="ghost">Copier le résumé</button>
         <button id="copy-fiche" class="ghost">Copier la fiche complète</button>
         <button id="zip" class="ghost">Télécharger le ZIP</button>
       </div>
       <p id="status" class="muted" role="status"></p>
+      <div id="claake-panel" class="panel" hidden>
+        <p class="eyebrow">Transfert privé vers Claake Code</p>
+        <p id="claake-summary" class="panel-text"></p>
+        <div id="pair-box" class="pair-box" hidden>
+          <span class="pair-label">Code d'association à usage unique (5 min)</span>
+          <code id="pair-code"></code>
+          <p class="muted">Votre clé personnelle n'est jamais affichée ni copiée.</p>
+        </div>
+        <div class="panel-actions">
+          <a id="open-claake" class="button" href="#">Ouvrir dans Claake Code</a>
+          <button id="re-pair" class="ghost" type="button">Nouveau code d'association</button>
+        </div>
+      </div>
       <figure id="figure" hidden><img id="capture" alt="Capture du composant analysé"></figure>
+      <details class="server-config">
+        <summary>Serveur Claake Rat</summary>
+        <p class="muted">Rien n'est envoyé tant que vous ne cliquez pas sur « Envoyer à Claake ».</p>
+        <div class="server-row">
+          <input id="server-url" type="url" placeholder="http://localhost:8787" aria-label="Adresse du serveur Claake Rat">
+          <button id="save-server" class="ghost" type="button">Enregistrer</button>
+        </div>
+      </details>
     </section>
     <section><pre id="resume"></pre></section>
   </main>
