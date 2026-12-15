@@ -1,27 +1,39 @@
-import { analyse } from "@claake-rat/engine";
-import type { PickerMessage } from "../lib/messages.ts";
+import { analyse, probeMotion } from "@claake-rat/engine";
+import type { AnalysisMode, PickerMessage } from "../lib/messages.ts";
 
-type PickerWindow = Window & { __claakeRatMode?: "component" | "page"; __claakeRatActive?: boolean };
+type PickerWindow = Window & { __claakeRatMode?: AnalysisMode; __claakeRatActive?: boolean };
 
 export default defineUnlistedScript(() => {
   const w = window as PickerWindow;
   if (w.__claakeRatActive) return;
-  const mode = w.__claakeRatMode ?? "component";
+  const mode: AnalysisMode = w.__claakeRatMode ?? "component";
   const send = (message: PickerMessage) => void browser.runtime.sendMessage(message);
 
   function finish(root: Element | null) {
-    // Two frames so the page repaints without the picker before the background takes the screenshot.
+    // Two frames so the page repaints without the picker before probing and taking the screenshot.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      try {
-        const r = root?.getBoundingClientRect() ?? { x: 0, y: 0, width: innerWidth, height: innerHeight };
-        const analysis = root ? analyse(root, { mode: "component" }) : analyse(undefined, { mode: "page" });
-        send({ type: "claake-rat:analysed", analysis, rect: { x: r.x, y: r.y, w: r.width, h: r.height }, dpr: devicePixelRatio });
-      } catch (error) {
-        send({ type: "claake-rat:error", message: error instanceof Error ? error.message : String(error) });
-      }
+      void (async () => {
+        try {
+          const r = root?.getBoundingClientRect() ?? { x: 0, y: 0, width: innerWidth, height: innerHeight };
+          const base = root ? analyse(root, { mode: "component" }) : analyse(undefined, { mode });
+          const analysis = await probeMotion(base, root ?? document.body, {
+            scroll: mode !== "component",
+            pointer: true,
+          });
+          send({
+            type: "claake-rat:analysed",
+            analysis,
+            rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+            dpr: devicePixelRatio,
+            ...(mode !== "component" && { fullPage: true }),
+          });
+        } catch (error) {
+          send({ type: "claake-rat:error", message: error instanceof Error ? error.message : String(error) });
+        }
+      })();
     }));
   }
-  if (mode === "page") return finish(null);
+  if (mode === "page" || mode === "dna") return finish(null);
 
   w.__claakeRatActive = true;
   const box = document.createElement("div");

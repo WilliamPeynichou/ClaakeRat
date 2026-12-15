@@ -6,6 +6,7 @@ const times = (n: number) => `×${n}`;
 export function ficheTitle(analysis: Analysis): string {
   const { meta, tree } = analysis;
   const host = hostOf(meta.url);
+  if (meta.mode === "dna") return `Design system, ${host}`;
   if (meta.mode === "page") return `${meta.title || host}, ${host}`;
   let name = tree.attrs?.["aria-label"];
   walk(tree, (n) => {
@@ -75,6 +76,77 @@ function keyTokens(analysis: Analysis): string[] {
   return out;
 }
 
+function designSystemSummary(analysis: Analysis): string[] {
+  const ds = analysis.designSystem;
+  if (!ds) return [];
+  const out: string[] = ["", "## Site design system"];
+  if (ds.cssVariables.length > 0) {
+    const sample = ds.cssVariables
+      .slice(0, 8)
+      .map((v) => `\`${v.name}: ${v.resolved ?? v.value}\``)
+      .join(", ");
+    out.push(`- CSS variables (${ds.cssVariables.length}): ${sample}${ds.cssVariables.length > 8 ? ` (+${ds.cssVariables.length - 8} more)` : ""}`);
+  }
+  if (ds.themes.length > 0) {
+    out.push(`- Themes (${ds.themes.length}): ${ds.themes.map((t) => `\`${t.name}\``).join(", ")}`);
+  }
+  if (ds.breakpoints.length > 0) {
+    out.push(`- Breakpoints: ${ds.breakpoints.slice(0, 6).map((b) => `\`${b}\``).join(", ")}`);
+  }
+  if (ds.typography.length > 0) {
+    const scale = ds.typography
+      .slice(0, 6)
+      .map((t) => `${t.role} ${compact(t.fontSize)}/${compact(t.lineHeight)} ${t.fontWeight} ${t.color}`)
+      .join("; ");
+    out.push(`- Type hierarchy: ${scale}`);
+  }
+  if (ds.sections.length > 0) {
+    const list = ds.sections
+      .slice(0, 8)
+      .map((s) => `${s.tag}${s.label ? ` "${s.label.slice(0, 28)}"` : ""} (${s.box.w}×${s.box.h})`)
+      .join(", ");
+    out.push(`- Sections (${ds.sections.length}): ${list}${ds.sections.length > 8 ? ` (+${ds.sections.length - 8} more)` : ""}`);
+  }
+  if (ds.components.length > 0) {
+    const kinds = new Map<string, number>();
+    for (const c of ds.components) kinds.set(c.kind, (kinds.get(c.kind) ?? 0) + c.count);
+    out.push(`- Component patterns: ${[...kinds].map(([k, n]) => `${k} (${n})`).join(", ")}`);
+  }
+  if (ds.navigation.length > 0) {
+    const routes = ds.navigation.slice(0, 8).map((n) => `\`${n.href}\``).join(", ");
+    out.push(`- Site routes (${ds.navigation.length}): ${routes}${ds.navigation.length > 8 ? ` (+${ds.navigation.length - 8} more)` : ""}`);
+  }
+  return out.length > 2 ? out : [];
+}
+
+function motionSummary(analysis: Analysis): string[] {
+  const m = analysis.motion;
+  if (!m) return [];
+  const hasAny =
+    m.keyframes.length > 0 ||
+    m.transitions.length > 0 ||
+    m.animations.length > 0 ||
+    m.scroll.length > 0 ||
+    m.cursor.length > 0 ||
+    m.libraries.length > 0;
+  if (!hasAny) return [];
+  const out: string[] = ["", "## Motion, scroll & cursor"];
+  if (m.libraries.length > 0) out.push(`- Signals/libraries: ${m.libraries.map((l) => `\`${l}\``).join(", ")}`);
+  if (m.easings.length > 0) out.push(`- Easings: ${m.easings.slice(0, 5).map((e) => `\`${e.value}\``).join(", ")}`);
+  if (m.durations.length > 0) out.push(`- Durations: ${m.durations.slice(0, 6).map((d) => `\`${d.value}\``).join(", ")}`);
+  if (m.keyframes.length > 0) out.push(`- Keyframes (${m.keyframes.length}): ${m.keyframes.slice(0, 6).map((k) => `\`${k.name}\``).join(", ")}`);
+  if (m.scroll.length > 0) {
+    const items = m.scroll.slice(0, 5).map((s) => `${s.kind} on \`${s.selector}\` (${s.details.slice(0, 80)})`).join("; ");
+    out.push(`- Scroll motion (${m.scroll.length}): ${items}${m.scroll.length > 5 ? ` (+${m.scroll.length - 5} more)` : ""}`);
+  }
+  if (m.cursor.length > 0) {
+    const items = m.cursor.slice(0, 5).map((c) => `${c.trigger} \`${c.selector}\` (${c.details.slice(0, 70)})`).join("; ");
+    out.push(`- Cursor/pointer (${m.cursor.length}): ${items}${m.cursor.length > 5 ? ` (+${m.cursor.length - 5} more)` : ""}`);
+  }
+  out.push(`- Reduced motion media query: ${m.reducedMotionSupport ? "yes" : "no"}`);
+  return out;
+}
+
 function fileList(fiche: Fiche): string[] {
   const { analysis } = fiche;
   const files = [
@@ -84,6 +156,12 @@ function fileList(fiche: Fiche): string[] {
     "- `details/tokens.md`: proposed CSS custom properties",
     "- `details/assets.md`: images, SVG files, fonts and their sources",
   ];
+  if (analysis.designSystem) {
+    files.push("- `details/design-system.md`: CSS variables, themes, breakpoints, typography hierarchy, sections, component recipes and routes");
+  }
+  if (analysis.motion) {
+    files.push("- `details/motion.md`: keyframes, easing curves, transitions, scroll animations and cursor/pointer interactions");
+  }
   if (fiche.capture) files.push(`- \`${fiche.capture.path}\`: screenshot of the original`);
   if (analysis.assets.svgs.length > 0) files.push(`- \`svg/\`: ${analysis.assets.svgs.length} SVG file(s), exact markup`);
   files.push("- `fiche.json`: the same data as JSON");
@@ -96,7 +174,7 @@ export function renderResume(fiche: Fiche): string {
   const roleCounts = new Map<string, number>();
   nodes(analysis).forEach((n) => !["container", "text"].includes(n.role) && roleCounts.set(n.role, (roleCounts.get(n.role) ?? 0) + 1));
   const parts = [...roleCounts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([role, n]) => `${n} ${role}`);
-  const what = meta.mode === "page" ? "Page" : "Component";
+  const what = meta.mode === "dna" ? "Site design" : meta.mode === "page" ? "Page" : "Component";
   const intro =
     `${what} \`${tree.tag}\` (\`${meta.rootSelector}\`) from ${hostOf(meta.url)}, ${size(tree)} px, ${meta.nodeCount} elements` +
     `${parts.length > 0 ? ` (${parts.join(", ")})` : ""}. Captured at ${meta.viewport.width}×${meta.viewport.height}, ${meta.viewport.dpr}x. It sits on ${meta.backdrop}.`;
@@ -105,6 +183,8 @@ export function renderResume(fiche: Fiche): string {
     "",
     intro,
     layoutSentence(tree),
+    ...designSystemSummary(analysis),
+    ...motionSummary(analysis),
     "",
     "## Outline",
     "```text",
@@ -197,6 +277,8 @@ export function renderFiche(fiche: Fiche): string {
     "## Assets",
     "",
     ...assetsMarkdown(fiche, false),
+    ...designSystemSummary(analysis),
+    ...motionSummary(analysis),
   ];
   return out.join("\n");
 }

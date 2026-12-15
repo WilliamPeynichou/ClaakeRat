@@ -1,5 +1,5 @@
 import { zipSync } from "fflate";
-import { renderAssets, renderStructure, renderStyles, renderTokens } from "./details.ts";
+import { renderAssets, renderDesignSystem, renderMotion, renderStructure, renderStyles, renderTokens } from "./details.ts";
 import { renderFiche, renderResume } from "./markdown.ts";
 import type { Fiche } from "./schema.ts";
 
@@ -24,6 +24,8 @@ export function createBundle(fiche: Fiche, images: Record<string, Uint8Array> = 
     "details/styles.md": utf8(renderStyles(fiche)),
     "details/tokens.md": utf8(renderTokens(fiche)),
     "details/assets.md": utf8(renderAssets(fiche)),
+    ...(fiche.analysis.designSystem && { "details/design-system.md": utf8(renderDesignSystem(fiche)) }),
+    ...(fiche.analysis.motion && { "details/motion.md": utf8(renderMotion(fiche)) }),
   };
   for (const [path, bytes] of Object.entries(images)) {
     if (!IMAGE.test(path)) throw new Error(`Bundle image path not allowed: ${path}`);

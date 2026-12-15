@@ -6,7 +6,7 @@ import {
   saveServerUrl,
   sendToClaake,
 } from "../../lib/claake.ts";
-import { LAST_KEY, type LastResult } from "../../lib/messages.ts";
+import { loadLastResult } from "../../lib/result-store.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
@@ -31,19 +31,34 @@ async function main() {
     }
   };
 
-  const last = (await browser.storage.session.get(LAST_KEY))[LAST_KEY] as LastResult | undefined;
+  const last = await loadLastResult();
   if (!last || "error" in last) {
     $("title").textContent = "Analyse impossible";
     setStatus(last?.error ?? "Aucune fiche. Lancez une analyse depuis l'icône Claake Rat.", true);
     return;
   }
-  const png = Uint8Array.from(atob(last.png), (c) => c.charCodeAt(0));
-  const bundle = createBundle(last.fiche, { "images/capture.png": png });
+  const imageBytes =
+    "imageBytes" in last
+      ? last.imageBytes instanceof Uint8Array
+        ? last.imageBytes
+        : new Uint8Array(last.imageBytes)
+      : Uint8Array.from(atob(last.png), (c) => c.charCodeAt(0));
+  const capturePath = last.fiche.capture?.path ?? "images/capture.png";
+  const mimeType =
+    "mimeType" in last
+      ? last.mimeType
+      : capturePath.endsWith(".webp")
+        ? "image/webp"
+        : capturePath.endsWith(".jpg")
+          ? "image/jpeg"
+          : "image/png";
+  const bundle = createBundle(last.fiche, { [capturePath]: imageBytes });
   const { fiche } = last;
+  const kindLabel = fiche.kind === "dna" ? "Design du site" : fiche.kind === "page" ? "Page entière" : "Composant";
   $("title").textContent = fiche.title;
-  $("meta").textContent = `${fiche.kind === "component" ? "Composant" : "Page"} · ${fiche.analysis.meta.nodeCount} éléments · ${Object.keys(bundle).length} fichiers · ${fiche.source.url}`;
+  $("meta").textContent = `${kindLabel} · ${fiche.analysis.meta.nodeCount} éléments · ${Object.keys(bundle).length} fichiers · ${fiche.source.url}`;
   $("resume").textContent = text(bundle["resume.md"]);
-  $<HTMLImageElement>("capture").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+  $<HTMLImageElement>("capture").src = URL.createObjectURL(new Blob([imageBytes as Uint8Array<ArrayBuffer>], { type: mimeType }));
   $("figure").hidden = false;
   $("actions").hidden = false;
 

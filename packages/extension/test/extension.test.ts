@@ -12,7 +12,7 @@ const OUT = fileURLToPath(new URL("../.output/chrome-mv3", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("../../engine/test/fixtures/pricing.html", import.meta.url));
 
 /** Injects the built picker into a normal page, with a stub runtime that records the messages. */
-async function injectPicker(page: Page, mode: "component" | "page") {
+async function injectPicker(page: Page, mode: "component" | "page" | "dna") {
   await page.evaluate((m) => {
     const w = window as unknown as Record<string, unknown>;
     w.__messages = [];
@@ -49,6 +49,14 @@ it("picks a component, cancels with Escape, and analyses the page", async () => 
     await page.waitForFunction(() => (window as unknown as { __messages: unknown[] }).__messages.length === 1);
     const [whole] = await page.evaluate(() => (window as unknown as { __messages: any[] }).__messages);
     expect(whole.analysis.meta.mode).toBe("page");
+    expect(whole.fullPage).toBe(true);
+
+    await injectPicker(page, "dna");
+    await page.waitForFunction(() => (window as unknown as { __messages: unknown[] }).__messages.length === 1);
+    const [dna] = await page.evaluate(() => (window as unknown as { __messages: any[] }).__messages);
+    expect(dna.analysis.meta.mode).toBe("dna");
+    expect(dna.fullPage).toBe(true);
+    expect(dna.analysis.designSystem).toBeDefined();
   } finally {
     await browser.close();
   }

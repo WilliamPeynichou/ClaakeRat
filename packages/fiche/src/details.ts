@@ -46,7 +46,7 @@ function mainUsage(usage: Record<string, number>): string {
 }
 
 export function renderTokens(fiche: Fiche): string {
-  const { tokens } = fiche.analysis;
+  const { tokens, designSystem } = fiche.analysis;
   const css: string[] = [":root {"];
   const seen = new Map<string, number>();
   css.push("  /* colours */");
@@ -74,7 +74,8 @@ export function renderTokens(fiche: Fiche): string {
   css.push("", "  /* shadows */");
   tokens.shadows.forEach((s, i) => css.push(`  --shadow-${i + 1}: ${s.value}; /* ×${s.count} */`));
   css.push("}");
-  return [
+
+  const out = [
     `# Tokens: ${fiche.title}`,
     "",
     "A proposal, built from the values the component uses most. Use the variables in your own CSS, or map them to your design system. Counts are in the comments.",
@@ -83,7 +84,161 @@ export function renderTokens(fiche: Fiche): string {
     ...css,
     "```",
     "",
-  ].join("\n");
+  ];
+
+  if (designSystem && designSystem.cssVariables.length > 0) {
+    out.push("## Site CSS custom properties", "", "```css", ":root {");
+    for (const v of designSystem.cssVariables) {
+      out.push(`  ${v.name}: ${v.value};${v.resolved ? ` /* resolved: ${v.resolved} */` : ""}`);
+    }
+    out.push("}", "```", "");
+  }
+
+  if (designSystem && designSystem.themes.length > 0) {
+    out.push("## Theme overrides", "");
+    for (const theme of designSystem.themes) {
+      out.push(`### ${theme.name}`, "", "```css", `${theme.selector} {`);
+      for (const [k, v] of Object.entries(theme.variables)) out.push(`  ${k}: ${v};`);
+      out.push("}", "```", "");
+    }
+  }
+
+  return out.join("\n");
+}
+
+export function renderDesignSystem(fiche: Fiche): string {
+  const ds = fiche.analysis.designSystem;
+  const out = [`# Design system: ${fiche.title}`, ""];
+  if (!ds) {
+    out.push("No site-wide design system metadata was captured for this fiche.", "");
+    return out.join("\n");
+  }
+
+  if (ds.cssVariables.length > 0) {
+    out.push("## CSS custom properties", "", "| Variable | Declared | Resolved | Scope |", "|---|---|---|---|");
+    for (const v of ds.cssVariables) {
+      out.push(`| \`${v.name}\` | \`${v.value}\` | ${v.resolved ? `\`${v.resolved}\`` : "—"} | \`${v.scope}\` |`);
+    }
+    out.push("");
+  }
+
+  if (ds.themes.length > 0) {
+    out.push("## Themes", "");
+    for (const theme of ds.themes) {
+      out.push(`### ${theme.name}`, "", "```css", `${theme.selector} {`);
+      for (const [k, v] of Object.entries(theme.variables)) out.push(`  ${k}: ${v};`);
+      out.push("}", "```", "");
+    }
+  }
+
+  if (ds.breakpoints.length > 0) {
+    out.push("## Responsive breakpoints", "");
+    for (const bp of ds.breakpoints) out.push(`- \`@media ${bp}\``);
+    out.push("");
+  }
+
+  if (ds.typography.length > 0) {
+    out.push("## Typography hierarchy", "", "| Role | Font | Size / Line-height | Weight | Colour | Count | Sample |", "|---|---|---|---|---|---|---|");
+    for (const t of ds.typography) {
+      const sample = t.sample ? JSON.stringify(t.sample) : "";
+      out.push(`| ${t.role} (\`${t.tag}\`) | \`${t.fontFamily}\` | ${t.fontSize} / ${t.lineHeight}${t.letterSpacing ? ` (ls ${t.letterSpacing})` : ""} | ${t.fontWeight} | \`${t.color}\` | ${t.count} | ${sample} |`);
+    }
+    out.push("");
+  }
+
+  if (ds.sections.length > 0) {
+    out.push("## Page sections", "", "| Section | Selector | Position & Size | Background | Layout | Label |", "|---|---|---|---|---|---|");
+    for (const s of ds.sections) {
+      out.push(`| ${s.tag} (${s.role}) | \`${s.selector}\` | ${s.box.x},${s.box.y} ${s.box.w}×${s.box.h} | ${s.background ? `\`${s.background}\`` : "—"} | ${s.layout ?? "—"} | ${s.label ? JSON.stringify(s.label) : ""} |`);
+    }
+    out.push("");
+  }
+
+  if (ds.components.length > 0) {
+    out.push("## Recurring UI components", "");
+    for (const c of ds.components) {
+      const decls = Object.entries(c.style).map(([k, v]) => `${k}: ${v}`).join("; ");
+      out.push(`- **${c.kind}** (×${c.count}${c.sample ? `, e.g. ${JSON.stringify(c.sample)}` : ""}): \`${decls}\``);
+    }
+    out.push("");
+  }
+
+  if (ds.motion.keyframes.length > 0 || ds.motion.transitions.length > 0 || ds.motion.animations.length > 0) {
+    out.push("## Motion", "");
+    if (ds.motion.keyframes.length > 0) out.push(`- Keyframes: ${ds.motion.keyframes.map((k) => `\`${k}\``).join(", ")}`);
+    for (const t of ds.motion.transitions) out.push(`- Transition (×${t.count}): \`${t.value}\``);
+    for (const a of ds.motion.animations) out.push(`- Animation (×${a.count}): \`${a.value}\``);
+    out.push("");
+  }
+
+  if (ds.navigation.length > 0) {
+    out.push("## Site navigation", "", "| Zone | Label | Path |", "|---|---|---|");
+    for (const nav of ds.navigation) out.push(`| ${nav.zone} | ${nav.label} | \`${nav.href}\` |`);
+    out.push("");
+  }
+
+  return out.join("\n");
+}
+
+export function renderMotion(fiche: Fiche): string {
+  const m = fiche.analysis.motion;
+  const out = [`# Motion, scroll & cursor: ${fiche.title}`, ""];
+  if (!m) {
+    out.push("No motion, scroll or cursor interactions were captured for this fiche.", "");
+    return out.join("\n");
+  }
+
+  out.push(
+    `- Reduced motion support (\`prefers-reduced-motion\`): ${m.reducedMotionSupport ? "yes" : "not detected"}`,
+    ...(m.libraries.length > 0 ? [`- Detected motion signals/libraries: ${m.libraries.map((l) => `\`${l}\``).join(", ")}`] : []),
+    ...(m.durations.length > 0 ? [`- Durations: ${m.durations.map((d) => `\`${d.value}\` (×${d.count})`).join(", ")}`] : []),
+    ...(m.easings.length > 0 ? [`- Easing curves: ${m.easings.map((e) => `\`${e.value}\` (×${e.count})`).join(", ")}`] : []),
+    "",
+  );
+
+  if (m.scroll.length > 0) {
+    out.push("## Scroll animations & pinned stages", "", "| Kind | Target | Details |", "|---|---|---|");
+    for (const s of m.scroll) {
+      const label = s.label ? ` (${JSON.stringify(s.label)})` : "";
+      out.push(`| ${s.kind} | \`${s.selector}\`${label} | ${s.details} |`);
+    }
+    out.push("");
+  }
+
+  if (m.cursor.length > 0) {
+    out.push("## Cursor & pointer interactions", "", "| Trigger | Target | Effect |", "|---|---|---|");
+    for (const c of m.cursor) {
+      out.push(`| ${c.trigger} | \`${c.selector}\` | \`${c.details}\` |`);
+    }
+    out.push("");
+  }
+
+  if (m.keyframes.length > 0) {
+    out.push("## Keyframes", "", "```css");
+    for (const kf of m.keyframes) {
+      out.push(`@keyframes ${kf.name} { ${kf.steps} }`);
+    }
+    out.push("```", "");
+  }
+
+  if (m.animations.length > 0) {
+    out.push("## Active & CSS animations", "", "| Source | Target | Declaration |", "|---|---|---|");
+    for (const a of m.animations) {
+      const extra = [a.duration && `duration ${a.duration}`, a.easing && `easing ${a.easing}`, a.timeline && `timeline ${a.timeline}`].filter(Boolean).join(", ");
+      out.push(`| ${a.property} | \`${a.selector}\` | \`${a.value}\`${extra ? ` (${extra})` : ""} |`);
+    }
+    out.push("");
+  }
+
+  if (m.transitions.length > 0) {
+    out.push("## CSS transitions", "", "| Target | Transition |", "|---|---|");
+    for (const t of m.transitions) {
+      out.push(`| \`${t.selector}\` | \`${t.value}\` |`);
+    }
+    out.push("");
+  }
+
+  return out.join("\n");
 }
 
 export function renderAssets(fiche: Fiche): string {

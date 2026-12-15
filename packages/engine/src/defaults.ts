@@ -16,9 +16,19 @@ export class Defaults {
     document.documentElement.append(this.frame);
     const doc = this.frame.contentDocument;
     if (!doc) throw new Error("claake-rat: cannot create the defaults iframe");
-    doc.open();
-    doc.write("<!doctype html><html><body></body></html>");
-    doc.close();
+    try {
+      doc.open();
+      doc.write("<!doctype html><html><body></body></html>");
+      doc.close();
+    } catch {
+      // Firefox content scripts run with an expanded principal and cannot call document.open()
+      // on the iframe's contentDocument (throws SecurityError: "The operation is insecure.").
+      // The initial about:blank document is already usable via DOM APIs.
+      if (!doc.body) {
+        const root = doc.documentElement ?? doc.appendChild(doc.createElement("html"));
+        root.appendChild(doc.createElement("body"));
+      }
+    }
     this.doc = doc;
     this.sentinelRoot = doc.createElement("div");
     this.sentinelRoot.style.cssText = SENTINEL;

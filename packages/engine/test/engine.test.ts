@@ -216,6 +216,116 @@ describe("page mode and limits", () => {
     const a = await analyseFixture(browser, "bento", "#bento", { maxNodes: 4 });
     expect(a.meta).toMatchObject({ truncated: true, nodeCount: 4 });
   });
+
+  it("survives Firefox SecurityError when document.open() throws on the defaults iframe", async () => {
+    const a = await withFixture(browser, "pricing", async (page) =>
+      page.evaluate(() => {
+        const origOpen = Document.prototype.open;
+        Document.prototype.open = function () {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        };
+        try {
+          return (globalThis as unknown as { __claakeRat: { analyse: (s: string) => Analysis } }).__claakeRat.analyse("#card");
+        } finally {
+          Document.prototype.open = origOpen;
+        }
+      }),
+    );
+    expect(a.meta.mode).toBe("component");
+    expect(a.tree.style?.["border-radius"]).toBe("16px");
+  });
+
+  it("extracts the full site design system in dna mode", async () => {
+    const a = await withFixture(browser, "hero", async (page) => {
+      await page.addStyleTag({
+        content: `
+          :root { --brand: #6b7c5c; --space-md: 16px; }
+          @media (prefers-color-scheme: dark) { :root { --brand: #8fa17e; } }
+          @media (min-width: 768px) { body { padding: 24px; } }
+          @keyframes fadePulse { from { opacity: 0.5; } to { opacity: 1; } }
+        `,
+      });
+      return page.evaluate(() =>
+        (globalThis as unknown as { __claakeRat: { analyse: (s?: string, o?: object) => Analysis } }).__claakeRat.analyse(undefined, { mode: "dna" }),
+      );
+    });
+    expect(a.meta).toMatchObject({ mode: "dna", rootSelector: "body" });
+    expect(a.designSystem).toBeDefined();
+    expect(a.designSystem?.cssVariables).toContainEqual(expect.objectContaining({ name: "--brand", value: "#6b7c5c" }));
+    expect(a.designSystem?.themes).toContainEqual(expect.objectContaining({ name: "prefers-color-scheme: dark" }));
+    expect(a.designSystem?.breakpoints).toContain("(min-width: 768px)");
+    expect(a.designSystem?.motion.keyframes).toContain("fadePulse");
+    expect(a.designSystem?.typography.map((t) => t.role)).toEqual(expect.arrayContaining(["body", "h1"]));
+    expect(a.designSystem?.sections.length).toBeGreaterThan(0);
+    expect(a.designSystem?.components.length).toBeGreaterThan(0);
+  });
+
+  it("extracts keyframes, hover rules, sticky stages, and live scroll + pointermove reactions", async () => {
+    const a = await withFixture(browser, "hero", async (page) => {
+      await page.setViewportSize({ width: 1280, height: 500 });
+      await page.addStyleTag({
+        content: `
+          @keyframes pingWave { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(2.6); opacity: 0; } }
+          @media (prefers-reduced-motion: reduce) { .anim-dot { animation: none; } }
+          .hover-cta { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); cursor: grab; }
+          .hover-cta:hover { transform: translateY(-4px); }
+          .anim-dot { width: 10px; height: 10px; animation: pingWave 1.8s ease infinite; }
+          .runway { height: 1800px; position: relative; }
+          .pinned { position: sticky; top: 0; height: 300px; }
+          .reveal-box { opacity: 0.01; transform: translateY(24px); height: 120px; }
+          .cursor-stage { position: relative; width: 300px; height: 200px; cursor: crosshair; }
+          .cursor-follower { position: absolute; pointer-events: none; top: 0; left: 0; transform: translate(0px, 0px); }
+        `,
+      });
+      await page.evaluate(() => {
+        const container = document.createElement("div");
+        container.innerHTML = `
+          <div class="cursor-stage" id="stage">
+            <canvas width="300" height="200" style="width:300px;height:200px"></canvas>
+            <div class="cursor-follower" id="follower">Click &amp; hold</div>
+          </div>
+          <button class="hover-cta" id="cta">Hover me</button>
+          <span class="anim-dot"></span>
+          <div class="runway">
+            <div class="pinned" id="pinned"><h2>Pinned Stage</h2></div>
+            <div class="reveal-box" id="reveal">Revealed on scroll</div>
+          </div>
+        `;
+        document.body.append(container);
+        const follower = document.getElementById("follower")!;
+        document.getElementById("stage")!.addEventListener("pointermove", (e) => {
+          follower.style.transform = `translate(${Math.round(e.clientX)}px, ${Math.round(e.clientY)}px)`;
+        });
+        const reveal = document.getElementById("reveal")!;
+        window.addEventListener("scroll", () => {
+          const p = Math.min(1, window.scrollY / 600);
+          reveal.style.opacity = String(0.01 + p * 0.99);
+          reveal.style.transform = `translateY(${Math.round((1 - p) * 24)}px)`;
+        });
+      });
+      return page.evaluate(async () => {
+        const api = (globalThis as unknown as {
+          __claakeRat: {
+            analyse: (s?: string, o?: object) => Analysis;
+            probeMotion: (a: Analysis) => Promise<Analysis>;
+          };
+        }).__claakeRat;
+        const base = api.analyse(undefined, { mode: "dna" });
+        return api.probeMotion(base);
+      });
+    });
+
+    expect(a.motion).toBeDefined();
+    expect(a.motion?.reducedMotionSupport).toBe(true);
+    expect(a.motion?.keyframes).toContainEqual(expect.objectContaining({ name: "pingWave" }));
+    expect(a.motion?.keyframes.find((k) => k.name === "pingWave")?.steps).toContain("scale(2.6)");
+    expect(a.motion?.cursor).toContainEqual(expect.objectContaining({ trigger: "hover", selector: ".hover-cta:hover" }));
+    expect(a.motion?.cursor).toContainEqual(expect.objectContaining({ trigger: "cursor-style", details: "cursor: grab" }));
+    expect(a.motion?.cursor).toContainEqual(expect.objectContaining({ trigger: "interactive-canvas" }));
+    expect(a.motion?.cursor).toContainEqual(expect.objectContaining({ trigger: "pointer-move", selector: "#follower" }));
+    expect(a.motion?.scroll).toContainEqual(expect.objectContaining({ kind: "sticky-stage", selector: "#pinned" }));
+    expect(a.motion?.scroll.some((s) => s.selector === "#reveal" && (s.kind === "scrub" || s.kind === "reveal"))).toBe(true);
+  });
 });
 
 describe.each(FIXTURES)("%s: browser defaults are dropped", (name, selector) => {

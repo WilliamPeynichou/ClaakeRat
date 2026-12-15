@@ -80,11 +80,126 @@ export const FontAsset = z.object({
 });
 export type FontAsset = z.infer<typeof FontAsset>;
 
+export const CssVariable = z.object({
+  name: z.string(),
+  value: z.string(),
+  resolved: z.string().optional(),
+  scope: z.string(),
+});
+export type CssVariable = z.infer<typeof CssVariable>;
+
+export const ThemeVariant = z.object({
+  name: z.string(),
+  selector: z.string(),
+  variables: z.record(z.string(), z.string()),
+});
+export type ThemeVariant = z.infer<typeof ThemeVariant>;
+
+export const TypographyRole = z.object({
+  role: z.string(),
+  tag: z.string(),
+  sample: z.string().optional(),
+  fontFamily: z.string(),
+  fontSize: z.string(),
+  fontWeight: z.string(),
+  lineHeight: z.string(),
+  letterSpacing: z.string().optional(),
+  color: z.string(),
+  count: z.number(),
+});
+export type TypographyRole = z.infer<typeof TypographyRole>;
+
+export const PageSection = z.object({
+  tag: z.string(),
+  role: z.string(),
+  selector: z.string(),
+  label: z.string().optional(),
+  box: Box,
+  background: z.string().optional(),
+  layout: z.string().optional(),
+});
+export type PageSection = z.infer<typeof PageSection>;
+
+export const ComponentRecipe = z.object({
+  kind: z.enum(["button", "input", "link", "card", "nav"]),
+  count: z.number(),
+  sample: z.string().optional(),
+  style: Declarations,
+});
+export type ComponentRecipe = z.infer<typeof ComponentRecipe>;
+
+export const NavigationLink = z.object({
+  label: z.string(),
+  href: z.string(),
+  zone: z.enum(["header", "nav", "footer"]),
+});
+export type NavigationLink = z.infer<typeof NavigationLink>;
+
+export const KeyframeSpec = z.object({
+  name: z.string(),
+  steps: z.string(),
+});
+export type KeyframeSpec = z.infer<typeof KeyframeSpec>;
+
+export const MotionRule = z.object({
+  selector: z.string(),
+  property: z.enum(["transition", "animation", "waapi"]),
+  value: z.string(),
+  duration: z.string().optional(),
+  easing: z.string().optional(),
+  timeline: z.string().optional(),
+});
+export type MotionRule = z.infer<typeof MotionRule>;
+
+export const ScrollEffect = z.object({
+  selector: z.string(),
+  kind: z.enum(["css-scroll-timeline", "sticky-stage", "scrub", "reveal", "scroll-snap", "attribute"]),
+  label: z.string().optional(),
+  details: z.string(),
+});
+export type ScrollEffect = z.infer<typeof ScrollEffect>;
+
+export const CursorEffect = z.object({
+  selector: z.string(),
+  trigger: z.enum(["hover", "active", "focus-visible", "pointer-move", "cursor-style", "interactive-canvas"]),
+  details: z.string(),
+});
+export type CursorEffect = z.infer<typeof CursorEffect>;
+
+export const MotionAnalysis = z.object({
+  libraries: z.array(z.string()),
+  easings: z.array(Counted),
+  durations: z.array(Counted),
+  keyframes: z.array(KeyframeSpec),
+  transitions: z.array(MotionRule),
+  animations: z.array(MotionRule),
+  scroll: z.array(ScrollEffect),
+  cursor: z.array(CursorEffect),
+  reducedMotionSupport: z.boolean(),
+});
+export type MotionAnalysis = z.infer<typeof MotionAnalysis>;
+
+export const SiteDesign = z.object({
+  cssVariables: z.array(CssVariable),
+  themes: z.array(ThemeVariant),
+  breakpoints: z.array(z.string()),
+  typography: z.array(TypographyRole),
+  sections: z.array(PageSection),
+  components: z.array(ComponentRecipe),
+  motion: z.object({
+    keyframes: z.array(z.string()),
+    transitions: z.array(Counted),
+    animations: z.array(Counted),
+  }),
+  navigation: z.array(NavigationLink),
+});
+export type SiteDesign = z.infer<typeof SiteDesign>;
+
 export const Meta = z.object({
   url: z.string(),
   title: z.string(),
   viewport: z.object({ width: z.number(), height: z.number(), dpr: z.number() }),
-  mode: z.enum(["component", "page"]),
+  mode: z.enum(["component", "page", "dna"]),
   rootSelector: z.string(),
   /** Root box in page coordinates (scroll included). */
   rootBox: Box,
@@ -104,6 +219,8 @@ export const Analysis = z.object({
     svgs: z.array(SvgAsset),
     fonts: z.array(FontAsset),
   }),
+  designSystem: SiteDesign.optional(),
+  motion: MotionAnalysis.optional(),
 });
 export type Analysis = z.infer<typeof Analysis>;
 

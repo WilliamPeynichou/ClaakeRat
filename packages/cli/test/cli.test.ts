@@ -39,7 +39,9 @@ describe.each(FIXTURES)("%s: bundle", (name, selector) => {
 
     for (const required of await requiredPaths()) expect(paths).toContain(required);
     for (const path of paths) expect(ALLOWED.some((re) => re.test(path)), path).toBe(true);
-    expect(paths.filter((p) => p.startsWith("details/")).sort()).toEqual(["details/assets.md", "details/structure.md", "details/styles.md", "details/tokens.md"]);
+    const expectedDetails = ["details/assets.md", "details/structure.md", "details/styles.md", "details/tokens.md"];
+    if (fiche.analysis.motion) expectedDetails.push("details/motion.md");
+    expect(paths.filter((p) => p.startsWith("details/")).sort()).toEqual(expectedDetails.sort());
     expect(paths.length).toBeLessThanOrEqual(200);
 
     const resume = new TextDecoder().decode(bundle["resume.md"]);

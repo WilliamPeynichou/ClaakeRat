@@ -17,20 +17,38 @@ const GOOGLE_HOSTS = /fonts\.googleapis\.com|fonts\.bunny\.net/;
 
 function fromRules(rules: CSSRuleList, base: string, out: Map<string, FontSource[]>, seen: Set<CSSStyleSheet>): void {
   for (const rule of rules) {
-    if (rule instanceof CSSFontFaceRule) {
-      const family = primaryFamily(rule.style.getPropertyValue("font-family"));
-      const weight = rule.style.getPropertyValue("font-weight") || undefined;
+    if (rule instanceof CSSFontFaceRule || rule.type === 5) {
+      const style = (rule as CSSFontFaceRule).style;
+      const family = primaryFamily(style.getPropertyValue("font-family"));
+      const weight = style.getPropertyValue("font-weight") || undefined;
       const list = out.get(family) ?? [];
-      for (const m of rule.style.getPropertyValue("src").matchAll(/url\((["']?)(.*?)\1\)(?:\s*format\((["']?)(.*?)\3\))?/g)) {
+      for (const m of style.getPropertyValue("src").matchAll(/url\((["']?)(.*?)\1\)(?:\s*format\((["']?)(.*?)\3\))?/g)) {
         const [, , url, , format] = m;
-        if (url) list.push({ url: new URL(url, base).href, via: "font-face", ...(format && { format }), ...(weight && { weight }) });
+        if (!url) continue;
+        try {
+          list.push({ url: new URL(url, base).href, via: "font-face", ...(format && { format }), ...(weight && { weight }) });
+        } catch {
+          // Ignore malformed font URLs in stylesheets.
+        }
       }
       out.set(family, list);
-    } else if (rule instanceof CSSImportRule) {
-      if (GOOGLE_HOSTS.test(rule.href)) addGoogle(rule.href, out);
-      else if (rule.styleSheet && !seen.has(rule.styleSheet)) readSheet(rule.styleSheet, out, seen);
+    } else if (rule instanceof CSSImportRule || rule.type === 3) {
+      const importRule = rule as CSSImportRule;
+      if (GOOGLE_HOSTS.test(importRule.href)) {
+        addGoogle(importRule.href, out);
+      } else {
+        try {
+          if (importRule.styleSheet && !seen.has(importRule.styleSheet)) readSheet(importRule.styleSheet, out, seen);
+        } catch {
+          // Cross-origin @import stylesheet: not readable
+        }
+      }
     } else if ("cssRules" in rule) {
-      fromRules((rule as CSSGroupingRule).cssRules, base, out, seen);
+      try {
+        fromRules((rule as CSSGroupingRule).cssRules, base, out, seen);
+      } catch {
+        // Cross-origin nested rules: not readable
+      }
     }
   }
 }

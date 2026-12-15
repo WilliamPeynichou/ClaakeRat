@@ -64,4 +64,66 @@ describe("bundle", () => {
     expect((await readdir(join(dir, "details"))).sort()).toEqual(["assets.md", "structure.md", "styles.md", "tokens.md"]);
     expect(JSON.parse(await readFile(join(dir, "fiche.json"), "utf8")).schemaVersion).toBe(1);
   });
+
+  it("includes details/design-system.md and site design summary for dna fiches", () => {
+    const dnaFiche = {
+      ...fiche,
+      kind: "dna" as const,
+      title: "Design system, example.com",
+      analysis: {
+        ...fiche.analysis,
+        meta: { ...fiche.analysis.meta, mode: "dna" as const },
+        designSystem: {
+          cssVariables: [{ name: "--brand", value: "#6B7C5C", scope: ":root" }],
+          themes: [{ name: "prefers-color-scheme: dark", selector: "(prefers-color-scheme: dark) { :root }", variables: { "--brand": "#8FA17E" } }],
+          breakpoints: ["(min-width: 768px)"],
+          typography: [{ role: "h1", tag: "h1", sample: "Hello", fontFamily: "Inter", fontSize: "32px", fontWeight: "700", lineHeight: "40px", color: "#111111", count: 1 }],
+          sections: [{ tag: "header", role: "banner", selector: "#site-header", box: { x: 0, y: 0, w: 1200, h: 64 }, background: "#0B0B0F" }],
+          components: [{ kind: "button" as const, count: 2, sample: "Start", style: { "background-color": "#6B7C5C", color: "#FFFFFF" } }],
+          motion: { keyframes: ["fadeIn"], transitions: [], animations: [] },
+          navigation: [{ label: "Docs", href: "/docs", zone: "nav" as const }],
+        },
+      },
+    };
+    const dnaBundle = createBundle(dnaFiche, { "images/capture.png": png });
+    expect(Object.keys(dnaBundle)).toContain("details/design-system.md");
+    const resume = new TextDecoder().decode(dnaBundle["resume.md"]);
+    expect(resume).toContain("## Site design system");
+    expect(resume).toContain("details/design-system.md");
+    const ds = new TextDecoder().decode(dnaBundle["details/design-system.md"]);
+    expect(ds).toContain("--brand");
+    expect(ds).toContain("(min-width: 768px)");
+    expect(ds).toContain("fadeIn");
+    const tokens = new TextDecoder().decode(dnaBundle["details/tokens.md"]);
+    expect(tokens).toContain("Site CSS custom properties");
+  });
+
+  it("includes details/motion.md and motion summary when motion data is present", () => {
+    const motionFiche = {
+      ...fiche,
+      analysis: {
+        ...fiche.analysis,
+        motion: {
+          libraries: ["lenis", "prefers-reduced-motion"],
+          easings: [{ value: "cubic-bezier(0.22, 1, 0.36, 1)", count: 3 }],
+          durations: [{ value: "180ms", count: 4 }],
+          keyframes: [{ name: "statusPing", steps: "0% { opacity: 0.9 } 100% { opacity: 0 }" }],
+          transitions: [{ selector: ".btn", property: "transition" as const, value: "transform 180ms ease", duration: "180ms", easing: "ease" }],
+          animations: [],
+          scroll: [{ selector: "#pinned", kind: "sticky-stage" as const, details: "sticky top:0px, 600px stage in 1800px runway" }],
+          cursor: [{ selector: "#follower", trigger: "pointer-move" as const, details: "tracks pointermove: transform" }],
+          reducedMotionSupport: true,
+        },
+      },
+    };
+    const motionBundle = createBundle(motionFiche, { "images/capture.png": png });
+    expect(Object.keys(motionBundle)).toContain("details/motion.md");
+    const resume = new TextDecoder().decode(motionBundle["resume.md"]);
+    expect(resume).toContain("## Motion, scroll & cursor");
+    expect(resume).toContain("details/motion.md");
+    const motionMd = new TextDecoder().decode(motionBundle["details/motion.md"]);
+    expect(motionMd).toContain("@keyframes statusPing");
+    expect(motionMd).toContain("sticky-stage");
+    expect(motionMd).toContain("pointer-move");
+  });
 });
