@@ -1,4 +1,4 @@
-import { ficheFromAnalysis } from "@claake-rat/fiche";
+import { ficheFromAnalysis } from "@claake-rat/fiche/build";
 import { LAST_KEY, type LastResult, type PickerMessage, type Rect } from "../lib/messages.ts";
 
 function toBase64(bytes: Uint8Array): string {

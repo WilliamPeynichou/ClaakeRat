@@ -1,5 +1,6 @@
 import { ficheTitle } from "./markdown.ts";
-import { type Analysis, type Fiche, SCHEMA_VERSION } from "./schema.ts";
+import type { Analysis, Fiche } from "./schema.ts";
+import { SCHEMA_VERSION } from "./version.ts";
 
 export interface FicheOptions {
   capturedAt: string;

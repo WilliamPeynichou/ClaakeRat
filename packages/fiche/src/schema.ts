@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { SCHEMA_VERSION } from "./version.ts";
 
-export const SCHEMA_VERSION = 1;
+export { SCHEMA_VERSION };
 
 export const Box = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
 export type Box = z.infer<typeof Box>;

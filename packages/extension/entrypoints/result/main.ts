@@ -1,4 +1,4 @@
-import { createBundle, zipBundle } from "@claake-rat/fiche";
+import { createBundle, zipBundle } from "@claake-rat/fiche/bundle";
 import {
   DEFAULT_SERVER_URL,
   readConfig,
