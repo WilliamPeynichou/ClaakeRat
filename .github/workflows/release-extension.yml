@@ -43,6 +43,7 @@ jobs:
   release:
     name: Build, test & publish extension
     runs-on: ubuntu-latest
+    environment: claake-rat
     steps:
       - uses: actions/checkout@v5
 
