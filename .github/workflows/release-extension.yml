@@ -1,0 +1,174 @@
+name: Release Extension
+
+# Builds, tests, zips, and publishes the Claake Rat browser extension to:
+#   - Mozilla Add-ons (AMO) when FIREFOX_JWT_ISSUER + FIREFOX_JWT_SECRET are set
+#   - Chrome Web Store (CWS) when CHROME_EXTENSION_ID + API v2 or v1.1 secrets are set
+#   - GitHub Releases (attaches Firefox, Sources, and Chrome ZIPs on v*.*.* tags)
+#
+# Usage:
+#   1. Bump version in packages/extension/package.json and push to main.
+#   2. Tag and push: `git tag v0.1.1 && git push origin v0.1.1`
+#   Or trigger manually from Actions -> "Release Extension" (supports dry_run).
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Stores to publish to"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - firefox
+          - chrome
+          - github-only
+      dry_run:
+        description: "Verify credentials and packages without uploading to stores"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-extension-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, test & publish extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read extension version and verify tag
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./packages/extension/package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            EXPECTED="v$VERSION"
+            if [ "${{ github.ref_name }}" != "$EXPECTED" ]; then
+              echo "::error::Tag ${{ github.ref_name }} does not match packages/extension/package.json version ($EXPECTED)."
+              exit 1
+            fi
+          fi
+
+      - name: Build, typecheck, and zip extension
+        run: |
+          npm run build
+          npm run typecheck -w packages/extension
+          npm run zip -w packages/extension
+
+      - name: Verify zip archives exist
+        run: |
+          V="${{ steps.meta.outputs.version }}"
+          test -f "packages/extension/.output/claake-rat-${V}-firefox.zip"
+          test -f "packages/extension/.output/claake-rat-${V}-sources.zip"
+          test -f "packages/extension/.output/claake-rat-${V}-chrome.zip"
+          ls -lh packages/extension/.output/*.zip
+
+      - name: Install Playwright Chromium and run extension tests
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test -w packages/extension
+
+      - name: Upload ZIP artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: claake-rat-extension-v${{ steps.meta.outputs.version }}
+          path: |
+            packages/extension/.output/claake-rat-${{ steps.meta.outputs.version }}-firefox.zip
+            packages/extension/.output/claake-rat-${{ steps.meta.outputs.version }}-sources.zip
+            packages/extension/.output/claake-rat-${{ steps.meta.outputs.version }}-chrome.zip
+          retention-days: 30
+
+      - name: Publish to Firefox Add-ons (AMO)
+        if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'firefox'
+        working-directory: packages/extension
+        env:
+          FIREFOX_EXTENSION_ID: claake-rat@claakecode.dev
+          FIREFOX_CHANNEL: listed
+          FIREFOX_COMPATIBILITY: firefox
+          FIREFOX_ZIP: .output/claake-rat-${{ steps.meta.outputs.version }}-firefox.zip
+          FIREFOX_SOURCES_ZIP: .output/claake-rat-${{ steps.meta.outputs.version }}-sources.zip
+          FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
+          FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+        run: |
+          if [ -z "$FIREFOX_JWT_ISSUER" ] || [ -z "$FIREFOX_JWT_SECRET" ]; then
+            echo "::notice::Skipped Firefox AMO publish: add FIREFOX_JWT_ISSUER and FIREFOX_JWT_SECRET in repository Actions secrets."
+            exit 0
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ../../node_modules/.bin/wxt submit --dry-run
+          else
+            ../../node_modules/.bin/wxt submit
+          fi
+
+      - name: Publish to Chrome Web Store
+        if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'chrome'
+        working-directory: packages/extension
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_ZIP: .output/claake-rat-${{ steps.meta.outputs.version }}-chrome.zip
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: |
+          HAS_V2=0
+          HAS_V1=0
+          if [ -n "$CHROME_EXTENSION_ID" ] && [ -n "$CHROME_PUBLISHER_ID" ] && [ -n "$CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL" ] && [ -n "$CHROME_SERVICE_ACCOUNT_PRIVATE_KEY" ]; then
+            HAS_V2=1
+          elif [ -n "$CHROME_EXTENSION_ID" ] && [ -n "$CHROME_CLIENT_ID" ] && [ -n "$CHROME_CLIENT_SECRET" ] && [ -n "$CHROME_REFRESH_TOKEN" ]; then
+            HAS_V1=1
+          fi
+          if [ "$HAS_V2" -eq 0 ] && [ "$HAS_V1" -eq 0 ]; then
+            echo "::notice::Skipped Chrome Web Store publish: add CHROME_EXTENSION_ID and Chrome Web Store API secrets in repository Actions secrets."
+            exit 0
+          fi
+          if [ "$HAS_V2" -eq 1 ]; then
+            export CHROME_API_VERSION="v2"
+          else
+            export CHROME_API_VERSION="v1.1"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ../../node_modules/.bin/wxt submit --dry-run
+          else
+            ../../node_modules/.bin/wxt submit
+          fi
+
+      - name: Create or update GitHub Release
+        if: github.ref_type == 'tag' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.meta.outputs.version }}"
+          TAG="v${V}"
+          ASSETS=(
+            "packages/extension/.output/claake-rat-${V}-firefox.zip"
+            "packages/extension/.output/claake-rat-${V}-sources.zip"
+            "packages/extension/.output/claake-rat-${V}-chrome.zip"
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "Claake Rat ${TAG}" \
+              --generate-notes
+          fi

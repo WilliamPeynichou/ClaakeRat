@@ -70,3 +70,32 @@ Notes:
 - No remote scripts, no remote fonts, no analytics or telemetry.
 - Network requests occur only when the user explicitly clicks "Envoyer à Claake" on result.html.
 ```
+
+---
+
+## Publication automatisée (GitHub Actions)
+
+Le workflow `.github/workflows/release-extension.yml` build, teste, génère les archives et soumet automatiquement la nouvelle version sur **Firefox Add-ons (AMO)**, **Chrome Web Store** et **GitHub Releases** à chaque tag `vX.Y.Z` (ou manuellement depuis l'onglet **Actions → Release Extension**, avec option `dry_run`).
+
+### Secrets à configurer une seule fois dans GitHub (`Settings → Secrets and variables → Actions`)
+
+**Firefox Add-ons (AMO) :** générer une clé API sur `https://addons.mozilla.org/developers/addon/api/key/` :
+- `FIREFOX_JWT_ISSUER` (champ *JWT issuer*)
+- `FIREFOX_JWT_SECRET` (champ *JWT secret*)
+
+**Chrome Web Store (optionnel, API v2 recommandée) :**
+- `CHROME_EXTENSION_ID`
+- `CHROME_PUBLISHER_ID`
+- `CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL`
+- `CHROME_SERVICE_ACCOUNT_PRIVATE_KEY`
+
+*(L'ancienne API v1.1 est aussi prise en charge via `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`.)*
+
+### Publier une nouvelle version
+
+```sh
+# 1. Mettre à jour la version dans packages/extension/package.json (ex. 0.1.2)
+git commit -am "chore(extension): bump v0.1.2"
+git tag v0.1.2
+git push origin main v0.1.2
+```
