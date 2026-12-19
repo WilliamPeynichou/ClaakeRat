@@ -21,6 +21,7 @@ export default defineConfig({
         48: "icon/48.png",
         128: "icon/128.png",
       },
+      ...(browser === "firefox" ? { default_area: "navbar" as const } : {}),
     },
     ...(browser === "firefox"
       ? {

@@ -9,6 +9,7 @@ import { expect, it } from "vitest";
 
 // Run `npm run build` first: the tests use the built extension.
 const OUT = fileURLToPath(new URL("../.output/chrome-mv3", import.meta.url));
+const FIREFOX_OUT = fileURLToPath(new URL("../.output/firefox-mv3", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("../../engine/test/fixtures/pricing.html", import.meta.url));
 
 /** Injects the built picker into a normal page, with a stub runtime that records the messages. */
@@ -174,9 +175,20 @@ it("sends a private fiche to Claake with one-time pairing without exposing the p
   const manifest = JSON.parse(await readFile(join(OUT, "manifest.json"), "utf8")) as {
     permissions?: string[];
     host_permissions?: string[];
+    action?: { default_area?: string };
   };
   expect(manifest.permissions?.slice().sort()).toEqual(["activeTab", "scripting", "storage"]);
   expect(manifest.host_permissions ?? []).toEqual([]);
+  expect(manifest.action?.default_area).toBeUndefined();
+
+  const firefoxManifest = JSON.parse(await readFile(join(FIREFOX_OUT, "manifest.json"), "utf8")) as {
+    permissions?: string[];
+    host_permissions?: string[];
+    action?: { default_area?: string };
+  };
+  expect(firefoxManifest.permissions?.slice().sort()).toEqual(["activeTab", "scripting", "storage"]);
+  expect(firefoxManifest.host_permissions ?? []).toEqual([]);
+  expect(firefoxManifest.action?.default_area).toBe("navbar");
 
   const profile = await mkdtemp(join(tmpdir(), "rat-ext-send-"));
   const context = await chromium.launchPersistentContext(profile, {
