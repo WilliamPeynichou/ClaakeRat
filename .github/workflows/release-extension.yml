@@ -144,6 +144,8 @@ jobs:
           fi
           if [ "$HAS_V2" -eq 1 ]; then
             export CHROME_API_VERSION="v2"
+            CHROME_SERVICE_ACCOUNT_PRIVATE_KEY=$(node -e 'process.stdout.write((process.env.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY || "").replaceAll("\\n", "\n").trim())')
+            export CHROME_SERVICE_ACCOUNT_PRIVATE_KEY
           else
             export CHROME_API_VERSION="v1.1"
           fi
